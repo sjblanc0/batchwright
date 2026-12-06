@@ -1,10 +1,10 @@
 # Implementation Status
 
-Last updated: Phase 0 dev-container migration under CI verification
+Last updated: Phase 0 dev-container migration complete
 
 | Phase | Status | Evidence | Deviations / blockers |
 |---|---|---|---|
-| 0: Bootstrap | dev-container migration: local checks pass, required CI pending | Dev-container `make ci`: 3 Rust CLI tests, 3 Python package tests | Host Cap'n Proto removed; all toolchains live in `.devcontainer`. Branch protection pending GitHub Pro or public visibility. |
+| 0: Bootstrap | complete | Dev-container `make ci`: 3 Rust CLI tests, 3 Python package tests. GitHub Actions `ci` run 47709031936: success. | Host Cap'n Proto removed; all toolchains live in `.devcontainer`. Branch protection pending GitHub Pro or public visibility. |
 | 1: Worker and reference generation | not started | n/a | n/a |
 | 2: Multi-model serial HTTP server | not started | n/a | n/a |
 | 3: Per-model batched runtime and scheduler | not started | n/a | n/a |
@@ -19,7 +19,7 @@ Append a dated entry after each implementation session. Include exact commands a
 
 ### 2026-12-06: Phase 0 dev-container migration
 
-Status: local checks pass, required GitHub Actions check pending
+Status: complete
 
 The initial host-based Cap'n Proto setup was removed during Phase 0 review. All project toolchains now come from the dev container: Rust, Python, Cap'n Proto, Node, and build tools. The host requires Docker only.
 
@@ -48,14 +48,14 @@ Results:
 - Rust: 3 CLI tests passed.
 - Python: 3 package tests passed.
 - Host verification after removal: `capnp` is not on `PATH`; the local install directory and wrapper are gone.
+- GitHub Actions `ci`: success in run 47709031936. The job built the dev-container image and ran `.devcontainer/docker.sh test` inside it.
 
 Deviations and blockers:
 
-- The new dev-container GitHub Actions run is pending after this commit.
 - Branch protection on `main` cannot be enabled on a private repository on the free GitHub plan. The check runs but is advisory until the repository becomes public or the plan changes.
 
 Next phase prerequisites:
 
-- The required GitHub Actions `ci` check must pass on this dev-container revision.
+- The required GitHub Actions `ci` check passed on the dev-container revision.
 - User must merge the Phase 0 branch before Phase 1 starts.
 - Phase 1 must keep all Phase 0 tests, container rules, and CI gates passing.
