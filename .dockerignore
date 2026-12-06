@@ -1,0 +1,13 @@
+.git
+.github
+.plans
+.venv
+target
+artifacts
+models
+checkpoints
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+*.log

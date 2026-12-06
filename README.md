@@ -2,11 +2,9 @@
 
 A single-node, multi-model inference server with YAML-defined model registries, per-request model routing, bounded admission, custom scheduling, streaming, cancellation, and observability. Model execution uses PyTorch and existing kernels; the serving path is the project.
 
-**Status:** design and implementation plans only. No server or benchmark results exist yet.
+**Status:** Phase 0 bootstrap implemented. Serving, model workers, benchmarks, demo, and integration tests are not implemented yet.
 
 - [Design overview](docs/design.md)
-- [Implementation plans](.plans/README.md)
-- [Current status](.plans/STATUS.md)
 
 ## Intended shape
 
@@ -17,14 +15,34 @@ A single-node, multi-model inference server with YAML-defined model registries, 
 - **Per-request `model` field:** selects a loaded model without mutable global/session switch state
 - **Serial baseline retained:** correctness oracle and benchmark comparison
 
-## Planned local workflow
+## Development
 
-These commands are contracts for the implementation phases, not working commands yet:
+All project toolchains and dependencies live in the dev container: Rust, Python, Cap'n Proto, Node, and build tools. The host only needs Docker, plus VS Code with the Dev Containers extension if you want editor integration.
+
+```bash
+.devcontainer/docker.sh build
+.devcontainer/docker.sh run
+.devcontainer/docker.sh test
+```
+
+`run` opens a shell in the mounted workspace. `test` runs `make setup` and `make ci` inside the container. With VS Code, use **Dev Containers: Reopen in Container**; `postCreateCommand` runs `make setup`.
+
+Inside the container:
 
 ```bash
 make setup
 make lint
 make test
+make ci
+```
+
+Do not install project toolchains on the host. GitHub Actions builds the same dev-container image and runs separate named checks: `formatting`, `lint`, `unit-tests`, phase-specific smoke checks, and later `integration-tests`. CI remains offline after dependency installation and uses no model downloads or GPU.
+
+## Planned later phases
+
+These commands are contracts for later phases and do not work yet:
+
+```bash
 make worker-smoke
 make serve-smoke
 make batch-smoke
@@ -32,10 +50,9 @@ make bench-smoke
 make demo-check
 make e2e
 make e2e-chaos
-make ci
 ```
 
-Real-model serving and benchmarks will require explicitly configured local models and suitable hardware. GitHub Actions runs `make ci` as the required `ci` check. CI must remain offline after dependency installation and use tiny generated fixtures; no model downloads or GPU are required.
+Real-model serving and benchmarks will require explicitly configured local models and suitable hardware.
 
 ## Documentation
 
