@@ -51,9 +51,11 @@ Results:
 Deviations:
 
 - Cap'n Proto 1.0.1 is not installed system-wide on this workstation. It is installed under `$HOME/.local/opt/capnp` with a `$HOME/.local/bin/capnp` wrapper. The GitHub Actions workflow installs `capnproto` and `libcapnp-dev` from Ubuntu packages.
+- Branch protection on `main` could not be enabled because the repository is private on a free GitHub plan. GitHub requires Pro or public visibility for this setting. The `ci` check runs and passes, but required-check enforcement remains pending until the repository visibility or plan changes.
 
 Next phase prerequisites:
 
 - Required GitHub Actions `ci` check passed on `phase-0-bootstrap`.
+- Branch protection is pending the repository plan or visibility change; the CI check is currently advisory.
 - User must merge the Phase 0 branch before Phase 1 starts.
 - Phase 1 must keep all Phase 0 tests and CI gates passing.
