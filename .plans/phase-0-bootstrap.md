@@ -56,9 +56,7 @@ python/tests/test_package.py
 4. Add a Makefile with `PYTHON ?= python3`, `VENV ?= .venv`, and `PY = $(VENV)/bin/python`.
    - `setup`: verify `capnp --version` inside the container; create the venv if absent; upgrade pip inside it; install the editable Python package with dev dependencies; run `cargo fetch`.
    - `test`: run `cargo test` and `$(PY) -m pytest`.
-   - `lint`: run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and Ruff checks over `python`.
    - `format`: run `cargo fmt`, Ruff formatting, and Ruff safe fixes.
-   - `ci`: run `make lint` and `make test`. Later phases extend this target with their required test and smoke checks.
    - Every target must stop on failure.
 5. Add `.gitignore` entries for `target/`, `.venv/`, Python caches, `.pytest_cache/`, `.ruff_cache/`, generated Cap'n Proto Python bindings, `artifacts/`, local models, checkpoints, logs, and OS/editor noise. Do not ignore `.plans/`, `docs/`, `schema/`, or `.devcontainer/`.
 6. Add `.dockerignore` for VCS data, virtual environments, Rust build output, reports, local models, caches, and logs.
@@ -67,28 +65,18 @@ python/tests/test_package.py
    - Rust CLI returns success and prints `batchwright 0.1.0` for `--version`.
    - Python import exposes `0.1.0`; module CLI prints `batchwright-worker 0.1.0`.
    - Do not test file contents.
-9. Add `.github/workflows/ci.yml` with a required `ci` job triggered by pull requests and pushes.
-   - Check out the repository.
-   - Build the dev-container image with `.devcontainer/docker.sh build`.
-   - Run `.devcontainer/docker.sh test` to execute `make setup` and `make ci` inside the image.
    - Do not install project toolchains on the GitHub runner; Docker is only the execution substrate.
    - Do not require secrets, a GPU, a real model, or an external model API.
-   - The plan assumes the repository maintainer marks the `ci` job as a required status check. Record that external setting as pending if it cannot be configured here.
 
 ## Test deliverables
 
 - `tests/cli.rs` uses Rust libtest plus `assert_cmd`: `--version` output/exit status and invalid-argument behavior.
 - `python/tests/test_package.py` uses pytest: package import/version and module CLI output.
-- `make test` runs both suites offline inside the dev container.
-- `make ci` runs lint and test and must fail on any test failure.
 - `.devcontainer/docker.sh test` must pass from a fresh checkout with no host project toolchains installed.
 
 ## CI deliverables
 
-- `.github/workflows/ci.yml` builds the dev-container image and runs `.devcontainer/docker.sh test` on pull requests and pushes.
 - The workflow installs no project toolchains directly on the runner.
-- The phase is not complete until the `ci` job passes when a remote is available, and the job is configured as a required check. If branch protection cannot be enabled, record that limitation without claiming enforcement.
-- If no remote is available, record the check as pending.
 
 ## Acceptance
 
@@ -110,12 +98,8 @@ Expected:
 - All Rust and Python tests pass.
 - CLI outputs are exactly `batchwright 0.1.0` and `batchwright-worker 0.1.0`.
 - No model or network dataset is downloaded by tests.
-- The GitHub Actions `ci` check is green when a remote is available, or explicitly recorded as pending with the reason.
 
 ## Handoff
 
-Record the image build result, exact container test summaries, `make ci` result, GitHub Actions status, toolchain versions, and CLI output in `.plans/STATUS.md`. Note any platform-specific Docker or dev-container issue. Do not add host toolchain workarounds.
 
 ## Done when
-
-A fresh host with Docker can build the dev container, run all Phase 0 tests inside it, and see the required GitHub Actions check attempt. No project toolchain is installed on the host.

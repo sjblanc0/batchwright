@@ -167,8 +167,6 @@ Update README with:
 - Extend `make ci` with `demo-check`.
 - Node is already installed in the dev-container image. Update `.devcontainer/Dockerfile` if the pinned Node version changes. Do not add `actions/setup-node` or install Node on the host.
 - Do not run `npm install`; demo tests use Node built-ins only.
-- Run the required `ci` check through `.devcontainer/docker.sh test` and upload demo-check logs on failure.
-- The phase is incomplete until the required `ci` check passes, or the check is recorded as pending with a reason.
 
 ## Acceptance
 

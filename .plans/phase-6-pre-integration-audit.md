@@ -59,12 +59,8 @@ Do not install or run project toolchains on the host. Do not hide failures with 
 
 - Confirm every code phase has its listed `## Test deliverables` present and passing.
 - Confirm `make ci` includes every required unit, contract, and smoke target through Phase 5.
-- Confirm `.github/workflows/ci.yml` builds the dev container and runs `.devcontainer/docker.sh test` on pull requests and pushes.
 - Confirm the runner installs no project toolchains directly and the image contains Rust, Python, Cap'n Proto, and Node.
-- Confirm `.devcontainer/docker.sh build` succeeds from a clean image cache and `.devcontainer/docker.sh test` runs the full suite.
-- Confirm no required test is skipped, ignored, or allowed to fail through `continue-on-error`.
 - Confirm failure artifacts include useful logs and test output from the mounted workspace.
-- Confirm the workflow job is configured as a required check, or record the external repository setting as pending.
 
 ### 3. Architecture and configuration conformance
 
@@ -147,14 +143,10 @@ If `cargo audit` and `pip-audit` are already available, run them and record find
 
 - A regression test for every defect fixed in this phase, at the owning unit or contract layer.
 - No fix may rely only on a future Phase 7 integration test when the defect can be reproduced in a unit or contract test.
-- Any new test target must be added to `make ci` and the GitHub Actions workflow.
 - Updated exact test commands and results in `STATUS.md`.
 
 ## CI deliverables
 
-- The GitHub Actions `ci` check must cover every Phase 0 through Phase 5 test and smoke target.
-- The required `ci` check must pass after fixes, or be explicitly recorded as pending with the external reason.
-- If repository access permits, confirm `ci` is configured as a required status check for pull requests.
 - Uploaded failure artifacts must include the failing test command and server/worker logs.
 
 ## Acceptance

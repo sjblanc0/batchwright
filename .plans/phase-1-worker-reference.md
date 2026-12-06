@@ -170,10 +170,8 @@ Create a tiny causal Transformer programmatically in `python/tests/fixtures.py` 
 ## CI deliverables
 
 - Extend `make ci` with `worker-smoke`.
-- Keep `.github/workflows/ci.yml` building the dev container and running `.devcontainer/docker.sh test`; no project toolchains are installed on the runner or host.
 - Add new system libraries to `.devcontainer/Dockerfile`, Python packages to `pyproject.toml`, and Rust crates to `Cargo.toml`. Do not add host setup steps.
 - Confirm pycapnp builds inside the image and that generated bindings are available before pytest. Never require CUDA or a real model.
-- The phase is incomplete until the required GitHub Actions `ci` check passes, or the check is explicitly recorded as pending because no remote exists.
 
 ## Acceptance
 

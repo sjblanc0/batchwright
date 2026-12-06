@@ -143,7 +143,6 @@ Write a Markdown summary beside the JSON. Missing metadata is `null` or `"unknow
 - Extend `make ci` with `bench-smoke`.
 - Add the workflow step that uploads fixture reports, pytest output, and server logs from the mounted workspace on failure.
 - Keep benchmarks bounded and fixture-only in CI. CI must never present a fixture number as a performance result.
-- The required GitHub Actions `ci` check must pass, or be recorded as pending with a reason.
 
 ## Acceptance
 

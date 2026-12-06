@@ -8,9 +8,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  ci:
-    name: ci
+  formatting:
+    name: formatting
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -20,5 +24,33 @@ jobs:
       - name: Build dev container
         run: .devcontainer/docker.sh build
 
-      - name: Run quality gates in dev container
-        run: .devcontainer/docker.sh test
+      - name: Check formatting
+        run: .devcontainer/docker.sh make format-check
+
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Build dev container
+        run: .devcontainer/docker.sh build
+
+      - name: Run linters
+        run: .devcontainer/docker.sh make lint
+
+  unit-tests:
+    name: unit-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Build dev container
+        run: .devcontainer/docker.sh build
+
+      - name: Run unit tests
+        run: .devcontainer/docker.sh make test

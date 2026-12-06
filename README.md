@@ -5,8 +5,6 @@ A single-node, multi-model inference server with YAML-defined model registries, 
 **Status:** Phase 0 bootstrap implemented. Serving, model workers, benchmarks, demo, and integration tests are not implemented yet.
 
 - [Design overview](docs/design.md)
-- [Implementation plans](.plans/README.md)
-- [Current status](.plans/STATUS.md)
 
 ## Intended shape
 
@@ -38,7 +36,7 @@ make test
 make ci
 ```
 
-Do not install project toolchains on the host. GitHub Actions builds the same dev-container image and runs `make setup` plus `make ci` inside it. CI remains offline after dependency installation and uses no model downloads or GPU.
+Do not install project toolchains on the host. GitHub Actions builds the same dev-container image and runs separate named checks: `formatting`, `lint`, `unit-tests`, phase-specific smoke checks, and later `integration-tests`. CI remains offline after dependency installation and uses no model downloads or GPU.
 
 ## Planned later phases
 

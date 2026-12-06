@@ -1,16 +1,31 @@
-# Rust
+# Internal planning
+/.plans/
+
+# Rust build output
 /target/
 
-# Python
-.venv/
+# Python environments, build output, and caches
+/.venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+.pyright/
+.tox/
 *.egg-info/
 build/
 dist/
 python/batchwright_worker/generated/
+node_modules/
+
+# Test and coverage reports
+.coverage
+.coverage.*
+coverage.xml
+junit.xml
+test-results/
+htmlcov/
 
 # Local model and report state
 /models/

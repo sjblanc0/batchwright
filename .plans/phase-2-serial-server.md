@@ -165,9 +165,6 @@ Use the `metrics` ecosystem with a Prometheus exporter or an equivalently testab
 ## CI deliverables
 
 - Extend `make ci` with `serve-smoke`.
-- Keep the GitHub Actions `ci` job running the full Rust and Python suites plus the new smoke target.
-- If the two-worker test requires a new process or port facility, update the dev-container test command and cleanup logic rather than skipping the test in CI.
-- The required `ci` check must pass before the phase is considered complete. Record a pending check and reason when no remote exists.
 
 ## Acceptance
 

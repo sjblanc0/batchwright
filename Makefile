@@ -4,7 +4,7 @@ PY = $(VENV)/bin/python
 PIP = $(PY) -m pip
 CAPNP ?= capnp
 
-.PHONY: setup test lint format ci
+.PHONY: setup test format-check lint format ci
 
 setup:
 	@command -v "$(CAPNP)" >/dev/null 2>&1 || { \
@@ -23,8 +23,11 @@ test:
 	cargo test
 	$(PY) -m pytest
 
-lint:
+format-check:
 	cargo fmt --check
+	$(PY) -m ruff format --check python
+
+lint:
 	cargo clippy --all-targets -- -D warnings
 	$(PY) -m ruff check python
 
@@ -33,4 +36,4 @@ format:
 	$(PY) -m ruff format python
 	$(PY) -m ruff check --fix python
 
-ci: lint test
+ci: format-check lint test

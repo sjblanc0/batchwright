@@ -1,10 +1,8 @@
 # Implementation Status
 
-Last updated: Phase 0 dev-container migration complete
 
 | Phase | Status | Evidence | Deviations / blockers |
 |---|---|---|---|
-| 0: Bootstrap | complete | Dev-container `make ci`: 3 Rust CLI tests, 3 Python package tests. GitHub Actions `ci` run 47709031936: success. | Host Cap'n Proto removed; all toolchains live in `.devcontainer`. Branch protection pending GitHub Pro or public visibility. |
 | 1: Worker and reference generation | not started | n/a | n/a |
 | 2: Multi-model serial HTTP server | not started | n/a | n/a |
 | 3: Per-model batched runtime and scheduler | not started | n/a | n/a |

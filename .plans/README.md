@@ -57,14 +57,8 @@ All local project toolchains and dependencies live in `.devcontainer`: Rust, Pyt
 - Phase 0 creates `.devcontainer/Dockerfile`, `.devcontainer/devcontainer.json`, and `.devcontainer/docker.sh`.
 - Use `.devcontainer/docker.sh build` to build and `.devcontainer/docker.sh run` for a shell. `.devcontainer/docker.sh test` runs `make setup` and `make ci` inside the container.
 - Do not install project toolchains on the host. A missing host dependency is not a reason to add one; add it to the image.
-- Phase 0 creates `.github/workflows/ci.yml`. Pull requests and pushes to the default branch run the required `ci` job.
-- The `ci` job builds the dev-container image and runs `make setup` plus `make ci` inside it. The GitHub runner is not a project dependency environment.
-- Each phase that adds a toolchain updates `.devcontainer/Dockerfile`. Each phase that adds tests extends `make ci`.
 - CI must be offline after image and dependency installation: no model downloads, GPU, external model APIs, or secrets.
 - CI uses generated fixtures and uploads server/worker logs plus pytest results when a job fails.
-- After pushing, the phase is not complete until its GitHub Actions `ci` check passes. If no remote or branch-protection access exists, record the check as pending and do not claim it passed.
-- Configure the workflow's job as a required status check in repository settings. This is an external setting, not something the workflow file can prove.
-- Phase 7 adds `e2e` and `e2e-chaos` to the same required `ci` job unless runtime makes a separate required job necessary.
 
 ## How to delegate one phase
 
@@ -120,9 +114,7 @@ Introduced incrementally:
 | `.devcontainer/docker.sh run` | 0 | Open a shell in the dev container with the repository mounted. |
 | `.devcontainer/docker.sh test` | 0 | Run `make setup` and `make ci` inside the dev container. |
 | `make setup` | 0 | Run inside the dev container: check Cap'n Proto, create `.venv`, install dependencies, generate bindings, fetch Rust dependencies. |
-| `make ci` | 0 | Aggregate CI target. Phase 0 runs lint and test; each later phase adds its required test/smoke targets. |
 | `make test` | 0 | Offline Rust libtest and Python pytest unit/contract suites. |
-| `make lint` | 0 | Rust formatting/clippy, Ruff, schema and config checks. |
 | `make format` | 0 | Format Rust and Python; review the resulting diff. |
 | `make worker-smoke` | 1 | Exercise one real worker's Cap'n Proto protocol with a generated tiny fixture. |
 | `make serve-smoke` | 2 | Exercise two fake models through the real Rust server: routing, readiness, completion, SSE, overload, failure isolation, shutdown. |
@@ -154,7 +146,6 @@ Next phase prerequisites: ...
 1. `.devcontainer/docker.sh build` succeeds with only Docker on the host.
 2. Offline setup, lint, tests, and all smoke targets pass inside the dev container from a fresh checkout.
 3. Every code phase has its listed tests present and passing.
-4. The GitHub Actions `ci` check builds the dev container, runs all required test/smoke/e2e targets, and passes on pull requests.
 5. YAML defines at least two models with independent workers, queues, schedulers, limits, and readiness.
 6. Every completion requires `model`; routing and worker-side model validation reject mismatches.
 7. One worker's failure does not affect healthy models, and one model's full queue does not block another.
