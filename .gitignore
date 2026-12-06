@@ -1,0 +1,24 @@
+# Rust
+/target/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+python/batchwright_worker/generated/
+
+# Local model and report state
+/models/
+/checkpoints/
+/artifacts/
+*.log
+
+# OS and editor noise
+.DS_Store
+.idea/
+.vscode/
