@@ -4,7 +4,7 @@ Last updated: plans revised for phase test deliverables, GitHub Actions checks, 
 
 | Phase | Status | Evidence | Deviations / blockers |
 |---|---|---|---|
-| 0: Bootstrap | local checks pass, required CI pending | `make ci`: 3 Rust CLI tests, 3 Python package tests | Local Cap'n Proto installed under `$HOME/.local/opt/capnp`; CI installs the distro package |
+| 0: Bootstrap | complete | Local `make ci`: 3 Rust CLI tests, 3 Python package tests. GitHub Actions `ci` run 47706953128: success. | Local Cap'n Proto installed under `$HOME/.local/opt/capnp`; CI installs the distro package |
 | 1: Worker and reference generation | not started | n/a | n/a |
 | 2: Multi-model serial HTTP server | not started | n/a | n/a |
 | 3: Per-model batched runtime and scheduler | not started | n/a | n/a |
@@ -19,7 +19,7 @@ Append a dated entry after each implementation session. Include exact commands a
 
 ### 2026-12-06: Phase 0 bootstrap
 
-Status: local checks pass, required GitHub Actions check pending
+Status: complete
 
 Tests added:
 
@@ -46,6 +46,7 @@ Results:
 - `make test`: 3 Rust CLI tests passed; 3 pytest tests passed.
 - `make ci`: passed; repeated lint/test gates passed.
 - CLI output: `batchwright 0.1.0`; worker output: `batchwright-worker 0.1.0`.
+- GitHub Actions `ci`: success in run 47706953128 after updating action runtimes.
 
 Deviations:
 
@@ -53,6 +54,6 @@ Deviations:
 
 Next phase prerequisites:
 
-- Required GitHub Actions `ci` check must pass on `phase-0-bootstrap`.
+- Required GitHub Actions `ci` check passed on `phase-0-bootstrap`.
 - User must merge the Phase 0 branch before Phase 1 starts.
 - Phase 1 must keep all Phase 0 tests and CI gates passing.
