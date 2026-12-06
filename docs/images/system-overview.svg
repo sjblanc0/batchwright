@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 680" role="img" aria-labelledby="title desc">
+  <title id="title">Batchwright multi-model system overview</title>
+  <desc id="desc">A Rust server routes each request by model ID to an independent per-model queue, scheduler, and Python worker. Each worker owns one model's tokenizer, KV cache, and PyTorch execution. YAML defines the registry.</desc>
+  <rect x="0" y="0" width="100%" height="100%" fill="#ffffff"/>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#57606a"/>
+    </marker>
+  </defs>
+
+  <text x="36" y="40" fill="#24292f" font-family="sans-serif" font-size="20" font-weight="600">Batchwright multi-model system overview</text>
+  <text x="36" y="65" fill="#57606a" font-family="sans-serif" font-size="14">YAML defines the registry; each request names its model; each model has an isolated worker.</text>
+
+  <rect x="30" y="250" width="140" height="82" rx="12" fill="#f6f8fa" stroke="#d0d7de"/>
+  <text x="100" y="283" text-anchor="middle" fill="#24292f" font-family="sans-serif" font-size="15" font-weight="600">Clients</text>
+  <text x="100" y="307" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">browser · CLI · bench</text>
+
+  <rect x="210" y="100" width="400" height="480" rx="16" fill="#f6f8fa" fill-opacity="0.35" stroke="#d0d7de"/>
+  <text x="235" y="130" fill="#24292f" font-family="sans-serif" font-size="15" font-weight="600">Rust server · batchwright</text>
+
+  <rect x="240" y="150" width="340" height="46" rx="9" fill="#f6f8fa" stroke="#0969da"/>
+  <text x="410" y="178" text-anchor="middle" fill="#24292f" font-family="sans-serif" font-size="14">HTTP / SSE API · validation</text>
+
+  <rect x="240" y="216" width="340" height="46" rx="9" fill="#f6f8fa" stroke="#0969da"/>
+  <text x="410" y="244" text-anchor="middle" fill="#24292f" font-family="sans-serif" font-size="14">Immutable model registry + per-request router</text>
+
+  <rect x="240" y="290" width="155" height="140" rx="10" fill="#f6f8fa" stroke="#d0d7de"/>
+  <text x="317" y="316" text-anchor="middle" fill="#24292f" font-family="sans-serif" font-size="13" font-weight="600">model: llama-local</text>
+  <text x="317" y="343" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">bounded queue</text>
+  <text x="317" y="366" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">batched scheduler</text>
+  <text x="317" y="389" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">worker supervisor</text>
+  <text x="317" y="412" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">readiness · metrics</text>
+
+  <rect x="425" y="290" width="155" height="140" rx="10" fill="#f6f8fa" stroke="#d0d7de"/>
+  <text x="502" y="316" text-anchor="middle" fill="#24292f" font-family="sans-serif" font-size="13" font-weight="600">model: tiny-cpu</text>
+  <text x="502" y="343" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">bounded queue</text>
+  <text x="502" y="366" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">serial scheduler</text>
+  <text x="502" y="389" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">worker supervisor</text>
+  <text x="502" y="412" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">readiness · metrics</text>
+
+  <rect x="240" y="465" width="340" height="46" rx="9" fill="#f6f8fa" stroke="#d0d7de"/>
+  <text x="410" y="493" text-anchor="middle" fill="#24292f" font-family="sans-serif" font-size="14">Cap'n Proto RPC · framed stdio</text>
+
+  <text x="240" y="545" fill="#57606a" font-family="sans-serif" font-size="12">No tensors · no model files · no PyTorch</text>
+
+  <rect x="660" y="120" width="300" height="190" rx="14" fill="#f6f8fa" fill-opacity="0.35" stroke="#d0d7de"/>
+  <text x="685" y="150" fill="#24292f" font-family="sans-serif" font-size="14" font-weight="600">Python worker A · llama-local</text>
+  <rect x="685" y="170" width="250" height="34" rx="7" fill="#f6f8fa" stroke="#d0d7de"/>
+  <text x="810" y="192" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">Cap'n Proto over stdin/stdout</text>
+  <rect x="685" y="216" width="250" height="34" rx="7" fill="#f6f8fa" stroke="#0969da"/>
+  <text x="810" y="238" text-anchor="middle" fill="#24292f" font-family="sans-serif" font-size="12">PyTorch · Transformers · KV cache</text>
+  <text x="810" y="282" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">tokenizer + local weights A</text>
+
+  <rect x="660" y="350" width="300" height="190" rx="14" fill="#f6f8fa" fill-opacity="0.35" stroke="#d0d7de"/>
+  <text x="685" y="380" fill="#24292f" font-family="sans-serif" font-size="14" font-weight="600">Python worker B · tiny-cpu</text>
+  <rect x="685" y="400" width="250" height="34" rx="7" fill="#f6f8fa" stroke="#d0d7de"/>
+  <text x="810" y="422" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">Cap'n Proto over stdin/stdout</text>
+  <rect x="685" y="446" width="250" height="34" rx="7" fill="#f6f8fa" stroke="#0969da"/>
+  <text x="810" y="468" text-anchor="middle" fill="#24292f" font-family="sans-serif" font-size="12">PyTorch · Transformers · KV cache</text>
+  <text x="810" y="512" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">tokenizer + local weights B</text>
+
+  <path d="M 170 291 L 240 173" fill="none" stroke="#57606a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M 410 196 L 410 216" fill="none" stroke="#57606a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M 350 262 L 317 290" fill="none" stroke="#57606a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M 470 262 L 502 290" fill="none" stroke="#57606a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M 317 430 L 350 465" fill="none" stroke="#57606a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M 502 430 L 470 465" fill="none" stroke="#57606a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M 580 480 L 685 215" fill="none" stroke="#57606a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M 580 495 L 685 455" fill="none" stroke="#57606a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="585" y="330" fill="#57606a" font-family="sans-serif" font-size="12" transform="rotate(-72 585 330)">independent pipes</text>
+
+  <rect x="240" y="610" width="340" height="38" rx="8" fill="none" stroke="#d0d7de" stroke-dasharray="5 4"/>
+  <text x="410" y="634" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">batchwright.yaml · model IDs · devices · limits</text>
+  <path d="M 410 610 L 410 580" fill="none" stroke="#57606a" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+
+  <text x="660" y="590" fill="#57606a" font-family="sans-serif" font-size="12">No cross-model batching · no shared KV state</text>
+  <text x="660" y="612" fill="#57606a" font-family="sans-serif" font-size="12">One worker failure does not stop healthy models</text>
+</svg>

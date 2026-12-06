@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 570" role="img" aria-labelledby="title desc">
+  <title id="title">Batchwright per-model scheduler iterations</title>
+  <desc id="desc">Within one model's scheduler, four sequences join and leave a shared decode schedule at iteration boundaries. Other models have independent schedulers and never join this batch.</desc>
+  <rect x="0" y="0" width="100%" height="100%" fill="#ffffff"/>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#57606a"/>
+    </marker>
+  </defs>
+
+  <text x="36" y="40" fill="#24292f" font-family="sans-serif" font-size="20" font-weight="600">Per-model scheduler iterations</text>
+  <text x="36" y="65" fill="#57606a" font-family="sans-serif" font-size="14">Each model schedules independently; a batch never mixes models.</text>
+
+  <rect x="36" y="82" width="178" height="28" rx="7" fill="#f6f8fa" stroke="#0969da"/>
+  <text x="125" y="101" text-anchor="middle" fill="#24292f" font-family="sans-serif" font-size="12">model: llama-local</text>
+
+  <rect x="610" y="32" width="14" height="14" rx="3" fill="#0969da" fill-opacity="0.2" stroke="#0969da"/>
+  <text x="632" y="44" fill="#57606a" font-family="sans-serif" font-size="12">prefill</text>
+  <rect x="700" y="32" width="14" height="14" rx="3" fill="#1a7f37" fill-opacity="0.18" stroke="#1a7f37"/>
+  <text x="722" y="44" fill="#57606a" font-family="sans-serif" font-size="12">decode</text>
+  <rect x="790" y="32" width="14" height="14" rx="3" fill="#f6f8fa" stroke="#d0d7de" stroke-dasharray="4 3"/>
+  <text x="812" y="44" fill="#57606a" font-family="sans-serif" font-size="12">waiting</text>
+
+  <g font-family="sans-serif" font-size="12" fill="#57606a" text-anchor="middle">
+    <text x="260" y="125">iteration 0</text>
+    <text x="360" y="125">iteration 1</text>
+    <text x="460" y="125">iteration 2</text>
+    <text x="560" y="125">iteration 3</text>
+    <text x="660" y="125">iteration 4</text>
+    <text x="760" y="125">iteration 5</text>
+  </g>
+
+  <g font-family="sans-serif" font-size="14" fill="#24292f">
+    <text x="48" y="176">Sequence A</text>
+    <text x="48" y="246">Sequence B</text>
+    <text x="48" y="316">Sequence C</text>
+    <text x="48" y="386">Sequence D</text>
+  </g>
+  <g font-family="sans-serif" font-size="11" fill="#57606a">
+    <text x="48" y="194">arrives first</text>
+    <text x="48" y="264">joins at boundary</text>
+    <text x="48" y="334">client disconnects</text>
+    <text x="48" y="404">admitted later</text>
+  </g>
+
+  <g stroke-width="1.2">
+    <rect x="220" y="150" width="80" height="42" rx="7" fill="#0969da" fill-opacity="0.2" stroke="#0969da"/>
+    <rect x="320" y="150" width="80" height="42" rx="7" fill="#1a7f37" fill-opacity="0.18" stroke="#1a7f37"/>
+    <rect x="420" y="150" width="80" height="42" rx="7" fill="#1a7f37" fill-opacity="0.18" stroke="#1a7f37"/>
+    <rect x="520" y="150" width="80" height="42" rx="7" fill="#1a7f37" fill-opacity="0.18" stroke="#1a7f37"/>
+    <rect x="620" y="150" width="80" height="42" rx="7" fill="#f6f8fa" stroke="#1a7f37"/>
+    <rect x="720" y="150" width="80" height="42" rx="7" fill="none" stroke="#d0d7de" stroke-dasharray="4 3"/>
+
+    <rect x="220" y="220" width="80" height="42" rx="7" fill="#f6f8fa" stroke="#d0d7de" stroke-dasharray="4 3"/>
+    <rect x="320" y="220" width="80" height="42" rx="7" fill="#0969da" fill-opacity="0.2" stroke="#0969da"/>
+    <rect x="420" y="220" width="80" height="42" rx="7" fill="#1a7f37" fill-opacity="0.18" stroke="#1a7f37"/>
+    <rect x="520" y="220" width="80" height="42" rx="7" fill="#1a7f37" fill-opacity="0.18" stroke="#1a7f37"/>
+    <rect x="620" y="220" width="80" height="42" rx="7" fill="#1a7f37" fill-opacity="0.18" stroke="#1a7f37"/>
+    <rect x="720" y="220" width="80" height="42" rx="7" fill="#1a7f37" fill-opacity="0.18" stroke="#1a7f37"/>
+
+    <rect x="220" y="290" width="80" height="42" rx="7" fill="#0969da" fill-opacity="0.2" stroke="#0969da"/>
+    <rect x="320" y="290" width="80" height="42" rx="7" fill="#1a7f37" fill-opacity="0.18" stroke="#1a7f37"/>
+    <rect x="420" y="290" width="80" height="42" rx="7" fill="#1a7f37" fill-opacity="0.18" stroke="#1a7f37"/>
+    <rect x="520" y="290" width="80" height="42" rx="7" fill="#9a6700" fill-opacity="0.16" stroke="#9a6700"/>
+    <rect x="620" y="290" width="80" height="42" rx="7" fill="none" stroke="#d0d7de" stroke-dasharray="4 3"/>
+    <rect x="720" y="290" width="80" height="42" rx="7" fill="none" stroke="#d0d7de" stroke-dasharray="4 3"/>
+
+    <rect x="220" y="360" width="80" height="42" rx="7" fill="#f6f8fa" stroke="#d0d7de" stroke-dasharray="4 3"/>
+    <rect x="320" y="360" width="80" height="42" rx="7" fill="#f6f8fa" stroke="#d0d7de" stroke-dasharray="4 3"/>
+    <rect x="420" y="360" width="80" height="42" rx="7" fill="#f6f8fa" stroke="#d0d7de" stroke-dasharray="4 3"/>
+    <rect x="520" y="360" width="80" height="42" rx="7" fill="#0969da" fill-opacity="0.2" stroke="#0969da"/>
+    <rect x="620" y="360" width="80" height="42" rx="7" fill="#1a7f37" fill-opacity="0.18" stroke="#1a7f37"/>
+    <rect x="720" y="360" width="80" height="42" rx="7" fill="#1a7f37" fill-opacity="0.18" stroke="#1a7f37"/>
+  </g>
+
+  <g font-family="sans-serif" font-size="11" text-anchor="middle" fill="#24292f">
+    <text x="260" y="176">prefill</text><text x="360" y="176">decode</text><text x="460" y="176">decode</text>
+    <text x="560" y="176">decode</text><text x="660" y="176">finish</text><text x="760" y="176">released</text>
+
+    <text x="260" y="246">waiting</text><text x="360" y="246">prefill</text><text x="460" y="246">decode</text>
+    <text x="560" y="246">decode</text><text x="660" y="246">decode</text><text x="760" y="246">decode</text>
+
+    <text x="260" y="316">prefill</text><text x="360" y="316">decode</text><text x="460" y="316">decode</text>
+    <text x="560" y="316">cancel</text><text x="660" y="316">released</text><text x="760" y="316">idle</text>
+
+    <text x="260" y="386">waiting</text><text x="360" y="386">waiting</text><text x="460" y="386">waiting</text>
+    <text x="560" y="386">prefill</text><text x="660" y="386">decode</text><text x="760" y="386">decode</text>
+  </g>
+
+  <path d="M 220 450 L 800 450" fill="none" stroke="#57606a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="815" y="455" fill="#57606a" font-family="sans-serif" font-size="12">time</text>
+
+  <rect x="70" y="480" width="820" height="50" rx="10" fill="#f6f8fa" stroke="#d0d7de"/>
+  <text x="480" y="510" text-anchor="middle" fill="#24292f" font-family="sans-serif" font-size="13">Per-model boundary: observe cancels → retire finished → admit waiting → prefill → decode → publish</text>
+
+  <text x="480" y="555" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">Other models run their own independent iteration loops.</text>
+</svg>

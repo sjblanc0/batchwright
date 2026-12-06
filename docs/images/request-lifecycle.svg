@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" role="img" aria-labelledby="title desc">
+  <title id="title">Batchwright routed request lifecycle</title>
+  <desc id="desc">A completion request names a model, is routed to that model's queue, then moves through prefill and decode to finished. Unknown or unready models, queue rejection, timeout, cancellation, and failure are explicit paths.</desc>
+  <rect x="0" y="0" width="100%" height="100%" fill="#ffffff"/>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#57606a"/>
+    </marker>
+  </defs>
+
+  <text x="36" y="40" fill="#24292f" font-family="sans-serif" font-size="20" font-weight="600">Routed request lifecycle</text>
+  <text x="36" y="65" fill="#57606a" font-family="sans-serif" font-size="14">The required model field selects an immutable worker route; streaming stays bound to it.</text>
+
+  <rect x="40" y="90" width="170" height="48" rx="9" fill="#f6f8fa" stroke="#0969da"/>
+  <text x="125" y="119" text-anchor="middle" fill="#24292f" font-family="sans-serif" font-size="13">model: "llama-local"</text>
+  <path d="M 125 138 L 125 178" fill="none" stroke="#57606a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="140" y="163" fill="#57606a" font-family="sans-serif" font-size="11">registry lookup</text>
+
+  <rect x="40" y="180" width="140" height="70" rx="12" fill="#f6f8fa" stroke="#d0d7de"/>
+  <text x="110" y="210" text-anchor="middle" fill="#24292f" font-family="sans-serif" font-size="15" font-weight="600">Queued</text>
+  <text x="110" y="233" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">per-model bound</text>
+
+  <rect x="260" y="180" width="140" height="70" rx="12" fill="#f6f8fa" stroke="#0969da"/>
+  <text x="330" y="210" text-anchor="middle" fill="#24292f" font-family="sans-serif" font-size="15" font-weight="600">Prefilling</text>
+  <text x="330" y="233" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">prompt → KV state</text>
+
+  <rect x="480" y="180" width="150" height="70" rx="12" fill="#f6f8fa" stroke="#0969da"/>
+  <text x="555" y="210" text-anchor="middle" fill="#24292f" font-family="sans-serif" font-size="15" font-weight="600">Decoding</text>
+  <text x="555" y="233" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">one step per iteration</text>
+
+  <rect x="730" y="180" width="160" height="70" rx="12" fill="#f6f8fa" stroke="#1a7f37"/>
+  <text x="810" y="210" text-anchor="middle" fill="#24292f" font-family="sans-serif" font-size="15" font-weight="600">Finished</text>
+  <text x="810" y="233" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">EOS · length · stop</text>
+
+  <path d="M 180 215 L 260 215" fill="none" stroke="#57606a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="220" y="198" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">admit</text>
+  <path d="M 400 215 L 480 215" fill="none" stroke="#57606a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="440" y="198" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">first token</text>
+  <path d="M 630 215 L 730 215" fill="none" stroke="#57606a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="680" y="198" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">terminal event</text>
+
+  <rect x="40" y="375" width="170" height="64" rx="10" fill="#f6f8fa" stroke="#9a6700"/>
+  <text x="125" y="402" text-anchor="middle" fill="#24292f" font-family="sans-serif" font-size="14" font-weight="600">Rejected / timed out</text>
+  <text x="125" y="424" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">404 · 503 · 429 · 504</text>
+
+  <rect x="330" y="375" width="170" height="64" rx="10" fill="#f6f8fa" stroke="#9a6700"/>
+  <text x="415" y="402" text-anchor="middle" fill="#24292f" font-family="sans-serif" font-size="14" font-weight="600">Cancelled</text>
+  <text x="415" y="424" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">disconnect · shutdown</text>
+
+  <rect x="650" y="375" width="170" height="64" rx="10" fill="#f6f8fa" stroke="#cf222e"/>
+  <text x="735" y="402" text-anchor="middle" fill="#24292f" font-family="sans-serif" font-size="14" font-weight="600">Failed</text>
+  <text x="735" y="424" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">worker · RPC · limit</text>
+
+  <path d="M 110 250 L 110 375" fill="none" stroke="#57606a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="125" y="320" fill="#57606a" font-family="sans-serif" font-size="12">unknown · unready · full · deadline</text>
+
+  <path d="M 330 250 L 390 375" fill="none" stroke="#57606a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M 540 250 L 450 375" fill="none" stroke="#57606a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="470" y="330" fill="#57606a" font-family="sans-serif" font-size="12">cancel observed at iteration boundary</text>
+
+  <path d="M 365 250 L 700 375" fill="none" stroke="#57606a" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+  <path d="M 585 250 L 725 375" fill="none" stroke="#57606a" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+
+  <path d="M 490 285 L 620 285" fill="none" stroke="#0969da" stroke-width="2"/>
+  <path d="M 490 280 L 490 290 M 620 280 L 620 290" fill="none" stroke="#0969da" stroke-width="2"/>
+  <text x="555" y="310" text-anchor="middle" fill="#57606a" font-family="sans-serif" font-size="12">token deltas streamed to client</text>
+
+  <text x="40" y="495" fill="#57606a" font-family="sans-serif" font-size="12">Terminal cleanup: model queue slot · sequence ID · stream buffer · that worker's KV state</text>
+</svg>
