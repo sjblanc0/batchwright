@@ -1,0 +1,26 @@
+{
+  "name": "Batchwright Dev",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": "..",
+    "args": {
+      "USER_UID": "1000",
+      "USER_GID": "1000"
+    }
+  },
+  "remoteUser": "vscode",
+  "updateRemoteUserUID": true,
+  "workspaceFolder": "/workspaces/batchwright",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspaces/batchwright,type=bind,consistency=cached",
+  "postCreateCommand": "make setup",
+  "forwardPorts": [8080],
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "rust-lang.rust-analyzer",
+        "ms-python.python",
+        "charliermarsh.ruff"
+      ]
+    }
+  }
+}

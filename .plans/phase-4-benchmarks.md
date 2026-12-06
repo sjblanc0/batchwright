@@ -10,7 +10,7 @@ Measure serving behavior through the public HTTP/SSE API. Produce raw, reproduci
 - `.plans/project-overview.md`, Delivery order and Definition of success
 - Phase 3 handoff in `.plans/STATUS.md`
 
-Phase 3 must be complete.
+Phase 3 must be complete. Run all phase commands inside `.devcontainer/docker.sh run`; CI runs them through `.devcontainer/docker.sh test`.
 
 ## Files to create or change
 
@@ -141,7 +141,7 @@ Write a Markdown summary beside the JSON. Missing metadata is `null` or `"unknow
 ## CI deliverables
 
 - Extend `make ci` with `bench-smoke`.
-- Add the workflow step that uploads fixture reports, pytest output, and server logs on failure.
+- Add the workflow step that uploads fixture reports, pytest output, and server logs from the mounted workspace on failure.
 - Keep benchmarks bounded and fixture-only in CI. CI must never present a fixture number as a performance result.
 - The required GitHub Actions `ci` check must pass, or be recorded as pending with a reason.
 

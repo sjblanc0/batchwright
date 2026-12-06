@@ -50,14 +50,17 @@ Every phase that delivers code must include a `## Test deliverables` section and
 - Process-level tests must clean up child processes, temporary directories, and ports.
 - A phase cannot be complete if a listed test is missing, skipped without an approved reason, or failing.
 
-## GitHub Actions CI
+## Dev container and GitHub Actions CI
 
-GitHub Actions is the source of truth for test checks.
+All local project toolchains and dependencies live in `.devcontainer`: Rust, Python, Cap'n Proto, Node, and build tools. The host requires Docker and, for editor integration, VS Code with Dev Containers.
 
+- Phase 0 creates `.devcontainer/Dockerfile`, `.devcontainer/devcontainer.json`, and `.devcontainer/docker.sh`.
+- Use `.devcontainer/docker.sh build` to build and `.devcontainer/docker.sh run` for a shell. `.devcontainer/docker.sh test` runs `make setup` and `make ci` inside the container.
+- Do not install project toolchains on the host. A missing host dependency is not a reason to add one; add it to the image.
 - Phase 0 creates `.github/workflows/ci.yml`. Pull requests and pushes to the default branch run the required `ci` job.
-- The `ci` job installs the pinned Rust, Python, Cap'n Proto, and Node toolchains needed at that point, runs `make setup`, then runs `make ci`.
-- Each phase that adds code or tests extends the `make ci` aggregate with its new test and smoke targets. A phase that adds a new toolchain also updates the workflow.
-- CI must be offline after dependency installation: no model downloads, GPU, external model APIs, or secrets.
+- The `ci` job builds the dev-container image and runs `make setup` plus `make ci` inside it. The GitHub runner is not a project dependency environment.
+- Each phase that adds a toolchain updates `.devcontainer/Dockerfile`. Each phase that adds tests extends `make ci`.
+- CI must be offline after image and dependency installation: no model downloads, GPU, external model APIs, or secrets.
 - CI uses generated fixtures and uploads server/worker logs plus pytest results when a job fails.
 - After pushing, the phase is not complete until its GitHub Actions `ci` check passes. If no remote or branch-protection access exists, record the check as pending and do not claim it passed.
 - Configure the workflow's job as a required status check in repository settings. This is an external setting, not something the workflow file can prove.
@@ -95,7 +98,7 @@ Give the agent any required local model path only for explicit real-model valida
 - Use existing PyTorch/Transformers kernels. Do not add a tensor library, custom CUDA kernel, or quantization path.
 - Keep one host and an explicitly configured registry. Do not add dynamic model load/unload, automatic GPU placement, distributed serving, model upload, chat templates, or multi-tenancy.
 - Keep the serial path after batching lands. Keep the full-recompute reference path after caching lands.
-- Never install into system Python. `make setup` creates `.venv/`. Cap'n Proto compiler/toolchain prerequisites must be checked with actionable errors.
+- Keep project toolchains inside `.devcontainer`. Do not install Rust, Python, Cap'n Proto, Node, or model libraries on the host. `make setup` runs inside the container and creates `.venv/`.
 - Use Makefile targets for verification. A phase that introduces a target must make it fail on error; never append `|| true`.
 - Tests must exercise behavior, not file contents or shape-only success.
 - A code phase is incomplete without its listed tests, passing acceptance checks, and the required GitHub Actions `ci` check. Extend `make ci` and the workflow in the same phase that adds the tests.
@@ -113,7 +116,10 @@ Introduced incrementally:
 
 | Command | Introduced | Meaning |
 |---|---:|---|
-| `make setup` | 0 | Check Cap'n Proto toolchain, create `.venv`, install dependencies, generate bindings, fetch Rust dependencies. |
+| `.devcontainer/docker.sh build` | 0 | Build the development image with all project toolchains. |
+| `.devcontainer/docker.sh run` | 0 | Open a shell in the dev container with the repository mounted. |
+| `.devcontainer/docker.sh test` | 0 | Run `make setup` and `make ci` inside the dev container. |
+| `make setup` | 0 | Run inside the dev container: check Cap'n Proto, create `.venv`, install dependencies, generate bindings, fetch Rust dependencies. |
 | `make ci` | 0 | Aggregate CI target. Phase 0 runs lint and test; each later phase adds its required test/smoke targets. |
 | `make test` | 0 | Offline Rust libtest and Python pytest unit/contract suites. |
 | `make lint` | 0 | Rust formatting/clippy, Ruff, schema and config checks. |
@@ -145,19 +151,20 @@ Next phase prerequisites: ...
 
 ## Whole-project definition of done
 
-1. Offline setup, lint, tests, and all smoke targets pass from a fresh checkout with documented prerequisites.
-2. Every code phase has its listed tests present and passing.
-3. The GitHub Actions `ci` check runs all required test/smoke/e2e targets and passes on pull requests.
-4. YAML defines at least two models with independent workers, queues, schedulers, limits, and readiness.
-5. Every completion requires `model`; routing and worker-side model validation reject mismatches.
-6. One worker's failure does not affect healthy models, and one model's full queue does not block another.
-7. The real Rust server serves real Python workers using generated fixtures.
-8. Reference/cached and serial/batched greedy outputs agree exactly on fixture tests.
-9. Batched execution performs actual same-model batched tensor work; it is not a loop presented as batching.
-10. Admission, queue timeout, disconnect cancellation, worker failure, context limits, RPC limits, and shutdown have behavioral tests.
-11. Metrics and timing calculations are tested and use bounded labels.
-12. Benchmarks emit raw per-request results, identify the model, and separate fixture reports from real measurements.
-13. The static demo reads `/v1/models`, switches models per request, and displays real responses/metrics without synthetic performance claims.
-14. Phase 7 passes the black-box two-model, streaming, isolation, failure, and cleanup suite against release-build artifacts.
-15. Public deployment guidance includes YAML validation, request/output/concurrency/queue limits, and reverse-proxy controls.
-16. Documentation states limitations and contains no unsupported speed, quality, novelty, compatibility, or production-readiness claim.
+1. `.devcontainer/docker.sh build` succeeds with only Docker on the host.
+2. Offline setup, lint, tests, and all smoke targets pass inside the dev container from a fresh checkout.
+3. Every code phase has its listed tests present and passing.
+4. The GitHub Actions `ci` check builds the dev container, runs all required test/smoke/e2e targets, and passes on pull requests.
+5. YAML defines at least two models with independent workers, queues, schedulers, limits, and readiness.
+6. Every completion requires `model`; routing and worker-side model validation reject mismatches.
+7. One worker's failure does not affect healthy models, and one model's full queue does not block another.
+8. The real Rust server serves real Python workers using generated fixtures.
+9. Reference/cached and serial/batched greedy outputs agree exactly on fixture tests.
+10. Batched execution performs actual same-model batched tensor work; it is not a loop presented as batching.
+11. Admission, queue timeout, disconnect cancellation, worker failure, context limits, RPC limits, and shutdown have behavioral tests.
+12. Metrics and timing calculations are tested and use bounded labels.
+13. Benchmarks emit raw per-request results, identify the model, and separate fixture reports from real measurements.
+14. The static demo reads `/v1/models`, switches models per request, and displays real responses/metrics without synthetic performance claims.
+15. Phase 7 passes the black-box two-model, streaming, isolation, failure, and cleanup suite against release-build artifacts.
+16. Public deployment guidance includes YAML validation, request/output/concurrency/queue limits, and reverse-proxy controls.
+17. Documentation states limitations and contains no unsupported speed, quality, novelty, compatibility, or production-readiness claim.

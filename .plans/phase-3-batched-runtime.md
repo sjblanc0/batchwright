@@ -10,7 +10,7 @@ Add real KV-cached generation and iteration-level continuous batching independen
 - `docs/images/scheduler-iterations.svg`
 - Phase 2 handoff in `.plans/STATUS.md`
 
-Phase 2 must be complete.
+Phase 2 must be complete. Run all phase commands inside `.devcontainer/docker.sh run`; CI runs them through `.devcontainer/docker.sh test`.
 
 ## Files to create or change
 
@@ -145,7 +145,7 @@ Add per-model prefill/decode iteration duration, scheduler batch size, prefill-t
 
 - Extend `make ci` with `batch-smoke`.
 - Keep the required GitHub Actions `ci` job running the CPU-only fixture suite. Do not require CUDA or downloaded weights.
-- Ensure process cleanup in the workflow after failures so orphan workers cannot make later checks pass or hang.
+- Ensure process cleanup in the CI container after failures so orphan workers cannot make later checks pass or hang.
 - The required `ci` check must pass before the phase is complete, or be recorded as pending with a reason.
 
 ## Acceptance

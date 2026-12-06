@@ -10,7 +10,7 @@ Create a small portfolio client that lists configured models, switches models pe
 - `.plans/project-overview.md`, Principal risks and Definition of success
 - Phase 4 handoff in `.plans/STATUS.md`
 
-Phase 4 must be complete.
+Phase 4 must be complete. Run all phase commands inside `.devcontainer/docker.sh run`; CI runs them through `.devcontainer/docker.sh test`.
 
 ## Files to create or change
 
@@ -165,8 +165,9 @@ Update README with:
 ## CI deliverables
 
 - Extend `make ci` with `demo-check`.
-- Add `actions/setup-node` to `.github/workflows/ci.yml` with a pinned supported Node version. Do not run `npm install`; demo tests use Node built-ins only.
-- Run the required `ci` check after adding Node and upload demo-check logs on failure.
+- Node is already installed in the dev-container image. Update `.devcontainer/Dockerfile` if the pinned Node version changes. Do not add `actions/setup-node` or install Node on the host.
+- Do not run `npm install`; demo tests use Node built-ins only.
+- Run the required `ci` check through `.devcontainer/docker.sh test` and upload demo-check logs on failure.
 - The phase is incomplete until the required `ci` check passes, or the check is recorded as pending with a reason.
 
 ## Acceptance

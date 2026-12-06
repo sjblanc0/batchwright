@@ -19,7 +19,17 @@ A single-node, multi-model inference server with YAML-defined model registries, 
 
 ## Development
 
-Phase 0 provides the Rust binary, Python package, local tooling, and CI bootstrap:
+All project toolchains and dependencies live in the dev container: Rust, Python, Cap'n Proto, Node, and build tools. The host only needs Docker, plus VS Code with the Dev Containers extension if you want editor integration.
+
+```bash
+.devcontainer/docker.sh build
+.devcontainer/docker.sh run
+.devcontainer/docker.sh test
+```
+
+`run` opens a shell in the mounted workspace. `test` runs `make setup` and `make ci` inside the container. With VS Code, use **Dev Containers: Reopen in Container**; `postCreateCommand` runs `make setup`.
+
+Inside the container:
 
 ```bash
 make setup
@@ -28,13 +38,7 @@ make test
 make ci
 ```
 
-Cap'n Proto is a system prerequisite. Install it with your package manager, or pass the executable explicitly:
-
-```bash
-make CAPNP=/path/to/capnp setup
-```
-
-GitHub Actions runs `make setup` and `make ci` as the required `ci` check. CI is offline after dependency installation and uses no model downloads or GPU.
+Do not install project toolchains on the host. GitHub Actions builds the same dev-container image and runs `make setup` plus `make ci` inside it. CI remains offline after dependency installation and uses no model downloads or GPU.
 
 ## Planned later phases
 

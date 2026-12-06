@@ -9,7 +9,7 @@ CAPNP ?= capnp
 setup:
 	@command -v "$(CAPNP)" >/dev/null 2>&1 || { \
 		echo "error: missing Cap'n Proto compiler"; \
-		echo "install capnproto (for example: sudo apt-get install capnproto libcapnp-dev)"; \
+		echo "run project commands inside the dev container: .devcontainer/docker.sh run"; \
 		echo "or pass CAPNP=/path/to/capnp"; \
 		exit 1; \
 	}

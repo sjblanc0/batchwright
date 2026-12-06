@@ -9,6 +9,7 @@ Audit the completed implementation, tests, CI workflow, YAML configuration, Cap'
 - `docs/design.md`
 - `.plans/README.md`
 - All prior handoffs in `.plans/STATUS.md`
+- `.devcontainer/Dockerfile`
 - `.github/workflows/ci.yml`
 
 Phases 0 through 5 must be complete.
@@ -16,6 +17,7 @@ Phases 0 through 5 must be complete.
 ## Files to create or change
 
 ```text
+.devcontainer/Dockerfile              # only to correct missing system dependencies
 .github/workflows/ci.yml              # only to correct missing test wiring
 Makefile                              # only to correct make ci aggregation
 README.md
@@ -29,11 +31,17 @@ docs/release-checklist.md
 
 ### 1. Clean local verification
 
-Run every available quality gate after the final edit:
+Build the dev container and run every available quality gate inside it after the final edit:
+
+```bash
+.devcontainer/docker.sh build
+.devcontainer/docker.sh test
+```
+
+`docker.sh test` runs `make setup` and `make ci`. For targeted diagnostics, use `.devcontainer/docker.sh run` and run the individual commands inside the container:
 
 ```bash
 capnp --version
-make setup
 make lint
 make test
 make worker-smoke
@@ -45,16 +53,17 @@ make ci
 cargo build --release
 ```
 
-Do not hide failures with shell fallbacks. Record exact summaries.
+Do not install or run project toolchains on the host. Do not hide failures with shell fallbacks. Record exact summaries.
 
 ### 2. Test and CI coverage audit
 
 - Confirm every code phase has its listed `## Test deliverables` present and passing.
 - Confirm `make ci` includes every required unit, contract, and smoke target through Phase 5.
-- Confirm `.github/workflows/ci.yml` runs `make setup` and `make ci` on pull requests and pushes.
-- Confirm CI installs Rust, Python, Cap'n Proto, and Node without downloading models or requiring a GPU.
+- Confirm `.github/workflows/ci.yml` builds the dev container and runs `.devcontainer/docker.sh test` on pull requests and pushes.
+- Confirm the runner installs no project toolchains directly and the image contains Rust, Python, Cap'n Proto, and Node.
+- Confirm `.devcontainer/docker.sh build` succeeds from a clean image cache and `.devcontainer/docker.sh test` runs the full suite.
 - Confirm no required test is skipped, ignored, or allowed to fail through `continue-on-error`.
-- Confirm failure artifacts include useful logs and test output.
+- Confirm failure artifacts include useful logs and test output from the mounted workspace.
 - Confirm the workflow job is configured as a required check, or record the external repository setting as pending.
 
 ### 3. Architecture and configuration conformance
@@ -151,27 +160,18 @@ If `cargo audit` and `pip-audit` are already available, run them and record find
 ## Acceptance
 
 ```bash
-capnp --version
-make setup
-make lint
-make test
-make worker-smoke
-make serve-smoke
-make batch-smoke
-make bench-smoke
-make demo-check
-make ci
-cargo build --release
+.devcontainer/docker.sh build
+.devcontainer/docker.sh test
 ```
 
-Documentation links and SVG XML validation must pass. Every audit item must be marked pass, corrected with a regression test, not applicable with rationale, or blocked with evidence.
+For targeted diagnostics, run the individual make and Cargo commands inside `.devcontainer/docker.sh run`. Documentation links and SVG XML validation must pass. Every audit item must be marked pass, corrected with a regression test, not applicable with rationale, or blocked with evidence.
 
-Expected: all local gates pass, the required GitHub Actions `ci` check is green when a remote is available, and no unsupported release claim remains. Phase 7 has not run yet and must not be reported as complete.
+Expected: the dev-container build and all containerized gates pass, the required GitHub Actions `ci` check is green when a remote is available, and no unsupported release claim remains. Phase 7 has not run yet and must not be reported as complete.
 
 ## Handoff
 
-Append exact command summaries, test additions, CI status, audit results, artifact paths, and remaining blockers to `.plans/STATUS.md`. State explicitly that Phase 7 is pending.
+Append exact dev-container build and test summaries, test additions, CI status, audit results, artifact paths, and remaining blockers to `.plans/STATUS.md`. State explicitly that Phase 7 is pending.
 
 ## Done when
 
-The repository is ready for black-box system integration: all current tests are green locally and in the required CI check, coverage gaps are closed, documentation is honest, and no unresolved defect is intentionally deferred to Phase 7.
+The repository is ready for black-box system integration: the dev container builds with only Docker on the host, all current tests pass inside it and in the required CI check, coverage gaps are closed, documentation is honest, and no unresolved defect is intentionally deferred to Phase 7.

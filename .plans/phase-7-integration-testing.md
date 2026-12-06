@@ -12,6 +12,7 @@ This is the final required CI gate. Fix integration defects with regression test
 - `.plans/README.md`
 - `.plans/STATUS.md`
 - `.plans/phase-6-pre-integration-audit.md`
+- `.devcontainer/Dockerfile`
 - `.github/workflows/ci.yml`
 
 Phases 0 through 6 must be complete.
@@ -19,6 +20,7 @@ Phases 0 through 6 must be complete.
 ## Files to create or change
 
 ```text
+.devcontainer/Dockerfile               # only if e2e needs a new system package
 .github/workflows/ci.yml
 Makefile                               # e2e, e2e-chaos, make ci
 pyproject.toml                         # pytest markers/configuration only if needed
@@ -93,7 +95,7 @@ Build a reusable harness in `tests/e2e/conftest.py` and `tests/e2e/helpers.py`:
 
 Real-model validation is opt-in and never part of CI:
 
-- `BATCHWRIGHT_E2E_REAL_YAML=/path/to/real.yaml make e2e-real`
+- `BATCHWRIGHT_E2E_REAL_YAML=/path/to/real.yaml make e2e-real` inside a GPU-capable dev-container run.
 - The YAML must point only to local model directories.
 - Validate direct Transformers greedy output against Batchwright for each supported model family.
 - Run one serial/batched comparison per model and one multi-model contention run.
@@ -111,15 +113,25 @@ Real-model validation is opt-in and never part of CI:
 
 ## CI deliverables
 
-- Add `make e2e` and `make e2e-chaos` to `make ci` unless they are split into separate required jobs.
-- Extend `.github/workflows/ci.yml` so both suites run on pull requests and pushes with generated fixtures.
-- Upload pytest JUnit output plus server/worker logs on failure.
-- Keep CI CPU-only, offline after dependency installation, and free of real model downloads.
-- Confirm `make ci` locally and the required GitHub Actions `ci` check are green.
-- If runtime requires separate `e2e` and `e2e-chaos` jobs, mark both as required checks and document that repository setting.
+- Add `make e2e` and `make e2e-chaos` to `make ci`.
+- `.github/workflows/ci.yml` builds the dev container and runs `.devcontainer/docker.sh test`, which executes `make setup` and `make ci` inside the image. The e2e harness starts server and worker processes inside that container.
+- Upload pytest JUnit output plus server/worker logs from the mounted workspace on failure.
+- Keep CI CPU-only, offline after image and dependency installation, and free of real model downloads.
+- Do not install project toolchains on the runner. Add new system packages to `.devcontainer/Dockerfile`.
+- Confirm `.devcontainer/docker.sh test` and the required GitHub Actions `ci` check are green.
+- If runtime requires separate `e2e` and `e2e-chaos` checks, they must still run inside the same dev-container image and be marked required.
 - A pending CI check is not a pass. Record it with the external reason.
 
 ## Acceptance
+
+Build the dev container and run the full suite inside it:
+
+```bash
+.devcontainer/docker.sh build
+.devcontainer/docker.sh test
+```
+
+For targeted diagnostics, use `.devcontainer/docker.sh run` and run the individual commands inside the container:
 
 ```bash
 make setup
@@ -147,8 +159,8 @@ Expected:
 
 ## Handoff
 
-Update `.plans/STATUS.md` and `docs/release-checklist.md` with exact commands, test counts, durations, CI status, artifact paths, and any remaining limitations. Link the GitHub Actions run if available. Do not overwrite earlier failure records.
+Update `.plans/STATUS.md` and `docs/release-checklist.md` with the dev-container build result, exact commands, test counts, durations, CI status, artifact paths, and any remaining limitations. Link the GitHub Actions run if available. Do not overwrite earlier failure records.
 
 ## Done when
 
-The final required CI check proves the assembled system through public interfaces: multi-model YAML routing, Cap'n Proto worker communication, serial/batched parity, streaming, cancellation, queue and failure isolation, shutdown cleanup, metrics, and fixture benchmark behavior. The repository is ready for release with explicit real-model and performance limitations.
+The dev container builds with only Docker on the host, and the final required CI check proves the assembled system through public interfaces: multi-model YAML routing, Cap'n Proto worker communication, serial/batched parity, streaming, cancellation, queue and failure isolation, shutdown cleanup, metrics, and fixture benchmark behavior. The repository is ready for release with explicit real-model and performance limitations.

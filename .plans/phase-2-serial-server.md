@@ -11,7 +11,7 @@ Expose multiple isolated workers through the real Rust HTTP/SSE server. Implemen
 - `docs/images/request-lifecycle.svg`
 - Phase 1 handoff in `.plans/STATUS.md`
 
-Phase 1 must be complete.
+Phase 1 must be complete. Run all phase commands inside `.devcontainer/docker.sh run`; CI runs them through `.devcontainer/docker.sh test`.
 
 ## Files to create or change
 
@@ -166,7 +166,7 @@ Use the `metrics` ecosystem with a Prometheus exporter or an equivalently testab
 
 - Extend `make ci` with `serve-smoke`.
 - Keep the GitHub Actions `ci` job running the full Rust and Python suites plus the new smoke target.
-- If the two-worker test requires a new process or port facility, update the workflow and cleanup logic rather than skipping the test in CI.
+- If the two-worker test requires a new process or port facility, update the dev-container test command and cleanup logic rather than skipping the test in CI.
 - The required `ci` check must pass before the phase is considered complete. Record a pending check and reason when no remote exists.
 
 ## Acceptance
