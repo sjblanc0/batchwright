@@ -167,7 +167,8 @@ Batchwright uses **Cap'n Proto for the schema and wire encoding**, carried as ex
 - Maximum frame size: `worker.max_rpc_frame_bytes`
 - stdout is binary RPC only; stderr is diagnostics
 - Rust uses the `capnp` crate and build-time schema generation
-- Python uses `pycapnp` and generated Python bindings
+- Python uses `pycapnp` and loads the shared schema at runtime
+- No generated Python binding source is committed
 
 This is a small explicit RPC protocol, not a generic capability/RPC runtime. Batchwright needs request correlation, streaming events, cancellation, and bounded backpressure; explicit framing keeps those semantics visible and testable.
 
