@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import select
 import subprocess
 import sys
@@ -10,7 +11,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python" / "tests"))
 
 from batchwright_worker import rpc  # noqa: E402
@@ -198,11 +199,17 @@ def read_terminal(
             return events, event
 
 
-def run() -> None:
+def run(worker_bin: str | None = None) -> None:
+    worker_command = (
+        [worker_bin, "serve"]
+        if worker_bin is not None
+        else [sys.executable, "-m", "batchwright_worker", "serve"]
+    )
+
     with tempfile.TemporaryDirectory(prefix="batchwright-worker-smoke-") as directory:
         fixture = build_fixture_model(directory)
         process = subprocess.Popen(
-            [sys.executable, "-m", "batchwright_worker", "serve"],
+            worker_command,
             cwd=ROOT,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -296,6 +303,13 @@ def run() -> None:
                 sys.stderr.buffer.write(stderr)
 
 
-if __name__ == "__main__":
-    run()
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--worker-bin", help="Bazel-built worker executable")
+    args = parser.parse_args(argv)
+    run(args.worker_bin)
     print("worker-smoke: ok")
+
+
+if __name__ == "__main__":
+    main()

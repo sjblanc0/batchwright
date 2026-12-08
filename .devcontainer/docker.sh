@@ -5,7 +5,7 @@ IMAGE="${BATCHWRIGHT_DEV_IMAGE:-batchwright-dev:local}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 usage() {
-    echo "Usage: $0 {build|run|make|test}" >&2
+    echo "Usage: $0 {build|run|bazel|test}" >&2
 }
 
 build_image() {
@@ -25,17 +25,12 @@ run_shell() {
         bash
 }
 
-run_make() {
-    local targets="$*"
-    if [[ -z "${targets}" ]]; then
-        usage
-        exit 2
-    fi
+run_bazel() {
     docker run --rm \
         --volume "${ROOT_DIR}:/workspaces/batchwright" \
         --workdir /workspaces/batchwright \
         "${IMAGE}" \
-        bash -lc "make setup && make ${targets}"
+        bazel "$@"
 }
 
 if [[ "$#" -lt 1 ]]; then
@@ -50,12 +45,12 @@ case "$1" in
     run)
         run_shell
         ;;
-    make)
+    bazel)
         shift
-        run_make "$@"
+        run_bazel "$@"
         ;;
     test)
-        run_make ci
+        run_bazel test //...
         ;;
     *)
         usage

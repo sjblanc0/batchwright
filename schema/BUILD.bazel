@@ -1,0 +1,21 @@
+load("@rules_rust//rust:defs.bzl", "rust_library")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["batchwright.capnp"])
+
+genrule(
+    name = "batchwright_capnp_rs",
+    srcs = ["batchwright.capnp"],
+    outs = ["batchwright_capnp.rs"],
+    cmd = "PATH=/usr/bin:/bin $(location //tools/capnp_codegen:capnp_codegen) $(location batchwright.capnp) $@",
+    tools = ["//tools/capnp_codegen:capnp_codegen"],
+)
+
+rust_library(
+    name = "batchwright_capnp",
+    srcs = [":batchwright_capnp_rs"],
+    crate_name = "batchwright_capnp",
+    edition = "2021",
+    deps = ["@crates//:capnp"],
+)

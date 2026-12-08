@@ -12,7 +12,7 @@
   "updateRemoteUserUID": true,
   "workspaceFolder": "/workspaces/batchwright",
   "workspaceMount": "source=${localWorkspaceFolder},target=/workspaces/batchwright,type=bind,consistency=cached",
-  "postCreateCommand": "make setup",
+  "postCreateCommand": "bazel build //...",
   "forwardPorts": [8080],
   "customizations": {
     "vscode": {

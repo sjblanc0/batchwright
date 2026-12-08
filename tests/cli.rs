@@ -1,10 +1,28 @@
+use std::env;
+use std::path::PathBuf;
+
 use assert_cmd::Command;
 use predicates::prelude::*;
 
+fn binary_path() -> PathBuf {
+    if let Some(path) = env::var_os("BATCHWRIGHT_BIN") {
+        return PathBuf::from(path);
+    }
+
+    if let (Some(srcdir), Some(workspace)) =
+        (env::var_os("TEST_SRCDIR"), env::var_os("TEST_WORKSPACE"))
+    {
+        return PathBuf::from(srcdir)
+            .join(workspace)
+            .join("src/batchwright");
+    }
+
+    assert_cmd::cargo::cargo_bin("batchwright")
+}
+
 #[test]
 fn version_is_printed() {
-    Command::cargo_bin("batchwright")
-        .expect("binary should build")
+    Command::new(binary_path())
         .arg("--version")
         .assert()
         .success()
@@ -13,8 +31,7 @@ fn version_is_printed() {
 
 #[test]
 fn description_is_printed_without_arguments() {
-    Command::cargo_bin("batchwright")
-        .expect("binary should build")
+    Command::new(binary_path())
         .assert()
         .success()
         .stdout(predicate::str::contains(
@@ -24,8 +41,7 @@ fn description_is_printed_without_arguments() {
 
 #[test]
 fn unknown_argument_is_rejected() {
-    Command::cargo_bin("batchwright")
-        .expect("binary should build")
+    Command::new(binary_path())
         .arg("--not-a-real-option")
         .assert()
         .failure()

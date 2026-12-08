@@ -1,6 +1,9 @@
 # Internal planning
 /.plans/
 
+# Bazel output trees and convenience symlinks
+/bazel-*
+
 # Rust build output
 /target/
 
