@@ -16,6 +16,7 @@ fn hello_message(model_id: &str, version: u16) -> Builder<HeapAllocator> {
         envelope.set_sequence_id(3);
         envelope.set_event_seq(0);
         envelope.set_model_id(model_id);
+
         let mut hello = envelope.init_hello();
         hello.set_model_path("/tmp/model");
         hello.set_model_id(model_id);
@@ -66,6 +67,7 @@ impl Read for ChunkedReader {
 #[test]
 fn envelope_round_trip() {
     let encoded = encoded_message(&hello_message("fixture-model", PROTOCOL_VERSION));
+
     let message = read_envelope(
         &mut Cursor::new(encoded),
         DEFAULT_MAX_FRAME_BYTES,
@@ -75,6 +77,7 @@ fn envelope_round_trip() {
     let envelope = message.get_root::<envelope::Reader>().unwrap();
     assert_eq!(envelope.get_version(), PROTOCOL_VERSION);
     assert_eq!(envelope.get_request_id(), 7);
+
     let hello = match envelope.which().unwrap() {
         envelope::Which::Hello(hello) => hello.unwrap(),
         _ => panic!("expected hello union"),
@@ -95,6 +98,7 @@ fn fragmented_and_coalesced_frames_are_read() {
         let message =
             read_envelope(&mut stream, DEFAULT_MAX_FRAME_BYTES, Some("fixture-model")).unwrap();
         let envelope = message.get_root::<envelope::Reader>().unwrap();
+
         assert_eq!(envelope.get_request_id(), 7);
     }
 }
@@ -111,6 +115,7 @@ fn oversized_frame_is_rejected_before_body_read() {
         .to_be_bytes()
         .to_vec();
     bytes.extend_from_slice(&[1, 2, 3]);
+
     let error = read_frame(&mut Cursor::new(bytes), DEFAULT_MAX_FRAME_BYTES).unwrap_err();
     assert!(matches!(error, RpcError::FrameTooLarge { .. }));
 }
@@ -118,6 +123,7 @@ fn oversized_frame_is_rejected_before_body_read() {
 #[test]
 fn oversized_write_is_rejected() {
     let mut out = Vec::new();
+
     let error = write_frame(
         &mut out,
         &vec![0u8; DEFAULT_MAX_FRAME_BYTES + 1],
@@ -131,6 +137,7 @@ fn oversized_write_is_rejected() {
 fn truncated_frame_is_rejected() {
     let mut bytes = 64u32.to_be_bytes().to_vec();
     bytes.extend_from_slice(&[1, 2, 3]);
+
     let error = read_frame(&mut Cursor::new(bytes), DEFAULT_MAX_FRAME_BYTES).unwrap_err();
     assert!(matches!(error, RpcError::Io(_)));
 }
@@ -138,6 +145,7 @@ fn truncated_frame_is_rejected() {
 #[test]
 fn unsupported_version_is_rejected() {
     let encoded = encoded_message(&hello_message("fixture-model", PROTOCOL_VERSION + 1));
+
     let error = expect_error(read_envelope(
         &mut Cursor::new(encoded),
         DEFAULT_MAX_FRAME_BYTES,
@@ -149,6 +157,7 @@ fn unsupported_version_is_rejected() {
 #[test]
 fn model_id_mismatch_is_rejected() {
     let encoded = encoded_message(&hello_message("fixture-model", PROTOCOL_VERSION));
+
     let error = expect_error(read_envelope(
         &mut Cursor::new(encoded),
         DEFAULT_MAX_FRAME_BYTES,
@@ -161,6 +170,7 @@ fn model_id_mismatch_is_rejected() {
 fn malformed_payload_is_rejected() {
     let mut bytes = 3u32.to_be_bytes().to_vec();
     bytes.extend_from_slice(&[1, 2, 3]);
+
     let error = expect_error(read_envelope(
         &mut Cursor::new(bytes),
         DEFAULT_MAX_FRAME_BYTES,
@@ -176,6 +186,7 @@ fn traversal_limit_is_enforced() {
         traversal_limit_in_words: Some(0),
         nesting_limit: 64,
     };
+
     assert!(read_envelope_payload(&payload, options, None).is_err());
 }
 
@@ -186,5 +197,6 @@ fn nesting_limit_is_enforced() {
         traversal_limit_in_words: Some(1024),
         nesting_limit: 0,
     };
+
     assert!(read_envelope_payload(&payload, options, None).is_err());
 }

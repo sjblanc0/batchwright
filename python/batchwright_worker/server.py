@@ -83,6 +83,7 @@ class WorkerServer:
                     self._safe_fatal_error("protocol_error", str(exc))
                     exit_code = 1
                     break
+
                 if not keep_running:
                     break
         finally:
@@ -95,6 +96,7 @@ class WorkerServer:
 
     def _handle_envelope(self, envelope: Any) -> bool:
         message_type = envelope.which()
+
         if message_type == "hello":
             return self._handle_hello(envelope)
         if message_type == "generate":
@@ -102,9 +104,11 @@ class WorkerServer:
         if message_type == "cancel":
             self._handle_cancel(envelope)
             return True
+
         if message_type == "shutdown":
             self._handle_shutdown()
             return False
+
         if message_type in {"prefill", "decode"}:
             self._send_error(
                 request_id=int(envelope.requestId),
@@ -148,6 +152,7 @@ class WorkerServer:
             dtype=dtype,
             max_model_len=max_model_len,
         )
+
         try:
             self._runtime.load(config)
         except GenerationError as exc:
@@ -158,7 +163,9 @@ class WorkerServer:
             return False
 
         metadata = self._runtime.metadata()
+
         self._model_id = model_id
+
         ready = new_envelope(model_id=model_id)
         payload = ready.init("ready")
         payload.modelId = metadata.model_id
@@ -168,10 +175,12 @@ class WorkerServer:
         payload.vocabSize = metadata.vocab_size
         payload.hasEos = metadata.eos_token_id is not None
         payload.eosTokenId = metadata.eos_token_id if metadata.eos_token_id is not None else -1
+
         try:
             self._send(ready)
         except RpcError:
             return False
+
         logger.info("worker ready for model %s", metadata.model_id)
         return True
 
@@ -216,6 +225,7 @@ class WorkerServer:
                     daemon=True,
                 )
                 busy = False
+
         if busy:
             self._send_error(
                 request_id=generation_request.request_id,
@@ -242,12 +252,14 @@ class WorkerServer:
     def _handle_shutdown(self) -> None:
         self._cancel_active()
         self._join_generation()
+
         bye = new_envelope(model_id=self._model_id or "")
         bye.init("bye")
         try:
             self._send(bye)
         except RpcError:
             pass
+
         self._runtime.close()
         self._stop_requested = True
 
@@ -258,6 +270,7 @@ class WorkerServer:
                 active.cancel_event.is_set,
                 lambda delta: self._emit_token(active, delta),
             )
+
             if result.finish_reason == "cancelled":
                 self._send_cancelled(active, result)
             else:
@@ -278,6 +291,7 @@ class WorkerServer:
                 return
             event_seq = active.next_event_seq
             active.next_event_seq += 1
+
         envelope = new_envelope(
             request_id=active.request.request_id,
             sequence_id=active.request.sequence_id,
@@ -296,6 +310,7 @@ class WorkerServer:
             active.terminal = True
             event_seq = active.next_event_seq
             active.next_event_seq += 1
+
         envelope = new_envelope(
             request_id=active.request.request_id,
             sequence_id=active.request.sequence_id,
@@ -315,6 +330,7 @@ class WorkerServer:
             active.terminal = True
             event_seq = active.next_event_seq
             active.next_event_seq += 1
+
         envelope = new_envelope(
             request_id=active.request.request_id,
             sequence_id=active.request.sequence_id,
@@ -334,6 +350,7 @@ class WorkerServer:
             active.terminal = True
             event_seq = active.next_event_seq
             active.next_event_seq += 1
+
         self._send_error(
             request_id=active.request.request_id,
             sequence_id=active.request.sequence_id,
@@ -365,6 +382,7 @@ class WorkerServer:
         error.code = code
         error.message = message
         error.fatal = fatal
+
         try:
             self._send(envelope)
         except RpcError:
@@ -387,6 +405,7 @@ class WorkerServer:
             message=message,
             fatal=True,
         )
+
         self._fatal_error = True
         self._stop_requested = True
 

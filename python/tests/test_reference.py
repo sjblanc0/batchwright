@@ -23,6 +23,7 @@ class FakeModel:
 
     def __call__(self, input_ids: torch.Tensor, use_cache: bool = False):
         assert use_cache is False
+
         logits = torch.full(
             (1, input_ids.shape[1], self.vocab_size),
             -100.0,
@@ -30,6 +31,7 @@ class FakeModel:
             device=input_ids.device,
         )
         logits[0, -1, self.next_token] = 100.0
+
         return SimpleNamespace(logits=logits)
 
 
@@ -49,6 +51,7 @@ def make_loaded(
         vocab_size=256,
         eos_token_id=eos_token_id,
     )
+
     return LoadedHFModel(
         model=model or FakeModel(next_token),
         tokenizer=tokenizer,  # type: ignore[arg-type]
@@ -90,12 +93,15 @@ def run_generation(
         cancel_check=cancel_check or (lambda: False),
         emit=events.append,
     )
+
     return events, result
 
 
 def test_length_finish_and_token_events() -> None:
     loaded = make_loaded(next_token=1, max_model_len=10)
+
     events, result = run_generation(loaded, make_request(max_tokens=3))
+
     assert result.finish_reason == "length"
     assert result.prompt_tokens == 3
     assert result.completion_tokens == 3
@@ -106,7 +112,9 @@ def test_length_finish_and_token_events() -> None:
 
 def test_eos_finishes_with_stop() -> None:
     loaded = make_loaded(next_token=5, eos_token_id=5, max_model_len=10)
+
     events, result = run_generation(loaded, make_request(max_tokens=5))
+
     assert result.finish_reason == "stop"
     assert result.completion_tokens == 1
     assert [event.token_id for event in events if event.token_id >= 0] == [5]
@@ -126,6 +134,7 @@ def test_cancelled_after_one_token() -> None:
         make_request(max_tokens=5),
         cancel_check=cancel_check,
     )
+
     assert result.finish_reason == "cancelled"
     assert result.completion_tokens == 1
     assert [event.token_id for event in events if event.token_id >= 0] == [1]
@@ -133,15 +142,19 @@ def test_cancelled_after_one_token() -> None:
 
 def test_empty_prompt_is_rejected() -> None:
     loaded = make_loaded()
+
     with pytest.raises(GenerationError) as error:
         run_generation(loaded, make_request(prompt=""))
+
     assert error.value.code == "empty_prompt"
 
 
 def test_prompt_over_context_is_rejected() -> None:
     loaded = make_loaded(max_model_len=3)
+
     with pytest.raises(GenerationError) as error:
         run_generation(loaded, make_request(prompt="abcd"))
+
     assert error.value.code == "context_length_exceeded"
 
 
@@ -157,6 +170,8 @@ def test_non_finite_logits_are_reported_as_generation_error() -> None:
             return SimpleNamespace(logits=logits)
 
     loaded = make_loaded(model=BadModel(1))
+
     with pytest.raises(GenerationError) as error:
         run_generation(loaded, make_request())
+
     assert error.value.code == "invalid_logits"

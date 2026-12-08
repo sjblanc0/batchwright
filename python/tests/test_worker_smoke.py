@@ -51,6 +51,7 @@ class BlockingRuntime:
         emit,
     ) -> GenerationResult:
         emit(TokenDelta(token_id=1, text="x"))
+
         deadline = time.monotonic() + 5.0
         while time.monotonic() < deadline:
             if cancel_check():
@@ -61,6 +62,7 @@ class BlockingRuntime:
                     text="x",
                 )
             time.sleep(0.005)
+
         return GenerationResult(
             finish_reason="length",
             prompt_tokens=1,
@@ -89,6 +91,7 @@ def read_message(stream: BinaryIO) -> Any:
             "event_seq": int(envelope.eventSeq),
             "model_id": str(envelope.modelId),
         }
+
         if kind == "ready":
             payload.update(
                 {
@@ -117,17 +120,20 @@ def read_message(stream: BinaryIO) -> Any:
                     "fatal": bool(envelope.error.fatal),
                 }
             )
+
         return payload
 
 
 def hello_envelope() -> Any:
     envelope = rpc.new_envelope(model_id=MODEL_ID)
+
     hello = envelope.init("hello")
     hello.modelPath = "/tmp/model"
     hello.modelId = MODEL_ID
     hello.device = "cpu"
     hello.dtype = "float32"
     hello.maxModelLen = 64
+
     return envelope
 
 
@@ -137,25 +143,30 @@ def generate_envelope(request_id: int, model_id: str = MODEL_ID) -> Any:
         sequence_id=request_id,
         model_id=model_id,
     )
+
     generate = envelope.init("generate")
     generate.prompt = "x"
     generate.maxTokens = 16
     generate.temperature = 0.0
     generate.topP = 1.0
     generate.hasSeed = False
+
     return envelope
 
 
 def cancel_envelope(request_id: int) -> Any:
     envelope = rpc.new_envelope(request_id=request_id, sequence_id=request_id)
+
     cancel = envelope.init("cancel")
     cancel.sequenceId = request_id
+
     return envelope
 
 
 def shutdown_envelope() -> Any:
     envelope = rpc.new_envelope()
     envelope.init("shutdown")
+
     return envelope
 
 
@@ -171,6 +182,7 @@ def test_model_load_failure_is_fatal_and_exits_nonzero() -> None:
     output_stream = os.fdopen(output_write_fd, "wb", buffering=0)
     writer = os.fdopen(input_write_fd, "wb", buffering=0)
     reader = os.fdopen(output_read_fd, "rb", buffering=0)
+
     server = WorkerServer(
         input_stream,
         output_stream,
@@ -179,12 +191,14 @@ def test_model_load_failure_is_fatal_and_exits_nonzero() -> None:
     exit_codes: list[int] = []
     thread = threading.Thread(target=lambda: exit_codes.append(server.run()), daemon=True)
     thread.start()
+
     try:
         send(writer, hello_envelope())
         error = read_message(reader)
         assert error["kind"] == "error"
         assert error["code"] == "model_load_failed"
         assert error["fatal"] is True
+
         thread.join(timeout=5)
         assert not thread.is_alive()
         assert exit_codes == [1]
@@ -203,6 +217,7 @@ def test_server_rejects_mismatch_and_emits_one_terminal_event() -> None:
     output_stream = os.fdopen(output_write_fd, "wb", buffering=0)
     writer = os.fdopen(input_write_fd, "wb", buffering=0)
     reader = os.fdopen(output_read_fd, "rb", buffering=0)
+
     runtime = BlockingRuntime()
     server = WorkerServer(
         input_stream,
@@ -211,6 +226,7 @@ def test_server_rejects_mismatch_and_emits_one_terminal_event() -> None:
     )
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
+
     try:
         send(writer, hello_envelope())
         ready = read_message(reader)
@@ -238,6 +254,7 @@ def test_server_rejects_mismatch_and_emits_one_terminal_event() -> None:
         send(writer, shutdown_envelope())
         bye = read_message(reader)
         assert bye["kind"] == "bye"
+
         thread.join(timeout=5)
         assert not thread.is_alive()
         assert runtime.closed is True

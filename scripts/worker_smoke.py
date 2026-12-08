@@ -51,6 +51,7 @@ def _event_from_reader(envelope) -> Event:
         "event_seq": int(envelope.eventSeq),
         "model_id": str(envelope.modelId),
     }
+
     if kind == "ready":
         payload = envelope.ready
         return Event(
@@ -62,9 +63,11 @@ def _event_from_reader(envelope) -> Event:
             vocab_size=int(payload.vocabSize),
             has_eos=bool(payload.hasEos),
         )
+
     if kind == "token":
         payload = envelope.token
         return Event(**common, token_id=int(payload.tokenId), text=str(payload.text))
+
     if kind == "finished":
         payload = envelope.finished
         return Event(
@@ -73,6 +76,7 @@ def _event_from_reader(envelope) -> Event:
             prompt_tokens=int(payload.promptTokens),
             completion_tokens=int(payload.completionTokens),
         )
+
     if kind == "cancelled":
         payload = envelope.cancelled
         return Event(
@@ -81,6 +85,7 @@ def _event_from_reader(envelope) -> Event:
             prompt_tokens=int(payload.promptTokens),
             completion_tokens=int(payload.completionTokens),
         )
+
     if kind == "error":
         payload = envelope.error
         return Event(
@@ -89,6 +94,7 @@ def _event_from_reader(envelope) -> Event:
             message=str(payload.message),
             fatal=bool(payload.fatal),
         )
+
     return Event(**common)
 
 
@@ -116,6 +122,7 @@ def send_hello(process: subprocess.Popen[bytes], fixture) -> None:
     hello.device = "cpu"
     hello.dtype = "float32"
     hello.maxModelLen = fixture.max_model_len
+
     send(process, envelope)
 
 
@@ -140,6 +147,7 @@ def send_generate(
     generate.temperature = 0.0
     generate.topP = 1.0
     generate.hasSeed = False
+
     send(process, envelope)
 
 
@@ -147,12 +155,14 @@ def send_cancel(process: subprocess.Popen[bytes], *, request_id: int, sequence_i
     envelope = rpc.new_envelope(request_id=request_id, sequence_id=sequence_id)
     cancel = envelope.init("cancel")
     cancel.sequenceId = sequence_id
+
     send(process, envelope)
 
 
 def send_shutdown(process: subprocess.Popen[bytes]) -> None:
     envelope = rpc.new_envelope()
     envelope.init("shutdown")
+
     send(process, envelope)
 
 
@@ -169,6 +179,7 @@ def read_terminal(
                 f"received event for request {event.request_id}, expected {request_id}"
             )
         events.append(event)
+
         if event.kind in {"finished", "cancelled", "error"}:
             expected_sequences = list(range(1, len(events) + 1))
             actual_sequences = [item.event_seq for item in events]
@@ -177,11 +188,13 @@ def read_terminal(
                     "event sequence mismatch: "
                     f"expected {expected_sequences}, got {actual_sequences}"
                 )
+
             terminals = [item for item in events if item.kind in {"finished", "cancelled", "error"}]
             if len(terminals) != 1:
                 raise AssertionError("expected exactly one terminal event")
             if event.request_id != request_id or event.event_seq != len(events):
                 raise AssertionError("terminal event sequence is inconsistent")
+
             return events, event
 
 
@@ -196,6 +209,7 @@ def run() -> None:
             stderr=subprocess.PIPE,
             bufsize=0,
         )
+
         try:
             send_hello(process, fixture)
             ready = read_event(process)

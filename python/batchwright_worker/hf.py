@@ -54,6 +54,7 @@ def load_hf_model(config: ModelConfig) -> LoadedHFModel:
             local_files_only=True,
             trust_remote_code=False,
         )
+
         model = AutoModelForCausalLM.from_pretrained(
             str(model_path),
             local_files_only=True,
@@ -86,6 +87,7 @@ def load_hf_model(config: ModelConfig) -> LoadedHFModel:
 
     tokenizer_adapter = HFTokenizer(tokenizer)
     vocab_size = int(getattr(model.config, "vocab_size", len(tokenizer)))
+
     metadata = ModelMetadata(
         model_id=config.model_id,
         device=str(device),
@@ -99,6 +101,7 @@ def load_hf_model(config: ModelConfig) -> LoadedHFModel:
     if not check_ids:
         check_ids = [0]
     check_ids = check_ids[: config.max_model_len]
+
     try:
         with torch.inference_mode():
             output = model(

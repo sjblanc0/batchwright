@@ -54,6 +54,7 @@ def generate_reference(
         input_tensor = torch.tensor([prompt_ids], device=loaded.device, dtype=torch.long)
         with torch.inference_mode():
             output = loaded.model(input_ids=input_tensor, use_cache=False)
+
         logits = output.logits[0, -1]
         try:
             token_id = sample_token(

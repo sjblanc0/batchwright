@@ -75,6 +75,7 @@ pub fn write_frame<W: Write>(
     }
     let size = u32::try_from(payload.len())
         .map_err(|_| RpcError::Protocol("frame does not fit in u32 length".into()))?;
+
     writer.write_all(&size.to_be_bytes())?;
     writer.write_all(payload)?;
     writer.flush()?;
@@ -89,6 +90,7 @@ pub fn write_envelope<W: Write>(
 ) -> Result<(), RpcError> {
     let mut payload = Vec::new();
     serialize::write_message(&mut payload, message)?;
+
     write_frame(writer, &payload, max_frame_bytes)
 }
 
@@ -117,12 +119,14 @@ pub fn read_envelope_payload(
     expected_model_id: Option<&str>,
 ) -> Result<Reader<OwnedSegments>, RpcError> {
     let message = serialize::read_message(Cursor::new(payload), options)?;
+
     {
         let envelope = message.get_root::<batchwright_capnp::envelope::Reader>()?;
         let version = envelope.get_version();
         if version != PROTOCOL_VERSION {
             return Err(RpcError::UnsupportedVersion(version));
         }
+
         if let Some(expected) = expected_model_id {
             let received = envelope.get_model_id()?.to_string()?;
             if received != expected {
@@ -133,6 +137,7 @@ pub fn read_envelope_payload(
             }
         }
     }
+
     Ok(message)
 }
 

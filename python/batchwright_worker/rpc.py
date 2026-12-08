@@ -62,11 +62,13 @@ def read_frame(stream: BinaryIO, max_frame_bytes: int = DEFAULT_MAX_FRAME_BYTES)
         length_bytes = _read_exact(stream, 4)
     except ConnectionClosed:
         raise
+
     size = int.from_bytes(length_bytes, "big")
     if size == 0:
         raise EmptyFrame("zero-length frame")
     if size > max_frame_bytes:
         raise FrameTooLarge(f"frame length {size} exceeds maximum {max_frame_bytes}")
+
     return _read_exact(stream, size)
 
 
@@ -80,6 +82,7 @@ def write_frame(
         raise EmptyFrame("zero-length frame")
     if len(payload) > max_frame_bytes:
         raise FrameTooLarge(f"frame length {len(payload)} exceeds maximum {max_frame_bytes}")
+
     stream.write(len(payload).to_bytes(4, "big"))
     stream.write(payload)
     stream.flush()
@@ -120,11 +123,13 @@ def read_envelope(
 ) -> Iterator[Any]:
     """Read and validate one envelope, yielding a pycapnp reader."""
     payload = read_frame(stream, max_frame_bytes)
+
     try:
         context = Envelope.from_bytes(payload)
         envelope = context.__enter__()
     except (capnp.KjException, TypeError, ValueError) as exc:
         raise ProtocolError(f"malformed Cap'n Proto envelope: {exc}") from exc
+
     try:
         if envelope.version != PROTOCOL_VERSION:
             raise UnsupportedVersion(f"unsupported protocol version {envelope.version}")
@@ -132,6 +137,7 @@ def read_envelope(
             raise ModelMismatch(
                 f"model ID mismatch: expected {expected_model_id!r}, received {envelope.modelId!r}"
             )
+
         yield envelope
     finally:
         context.__exit__(None, None, None)

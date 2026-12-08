@@ -29,6 +29,7 @@ def main(argv: list[str] | None = None) -> int:
             stream=sys.stderr,
             format="%(asctime)s %(levelname)s %(name)s: %(message)s",
         )
+
         return WorkerServer(sys.stdin.buffer, sys.stdout.buffer).run()
     print(DESCRIPTION)
     return 0

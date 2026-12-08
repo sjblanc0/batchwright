@@ -32,23 +32,28 @@ def sample_token(
     if logits.ndim != 1:
         raise ValueError("logits must be one-dimensional")
     validate_sampling(temperature, top_p)
+
     values = logits.detach().to(device=logits.device, dtype=torch.float32)
     if not bool(torch.isfinite(values).all()):
         raise ValueError("logits contain NaN or Inf")
+
     if temperature == 0:
         return int(torch.argmax(values).item())
 
     scaled = values / temperature
     if not bool(torch.isfinite(scaled).all()):
         raise ValueError("scaled logits contain NaN or Inf")
+
     if top_p < 1:
         sorted_logits, sorted_indices = torch.sort(scaled, descending=True)
         probabilities = torch.softmax(sorted_logits, dim=-1)
         cumulative = torch.cumsum(probabilities, dim=-1)
+
         remove = cumulative > top_p
         shifted_remove = remove.clone()
         shifted_remove[1:] = remove[:-1]
         shifted_remove[0] = False
+
         sorted_logits = sorted_logits.masked_fill(shifted_remove, float("-inf"))
         probabilities = torch.softmax(sorted_logits, dim=-1)
         selected = int(torch.multinomial(probabilities, 1, generator=generator).item())
