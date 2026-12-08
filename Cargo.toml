@@ -6,7 +6,12 @@ description = "Batchwright multi-model inference server"
 publish = false
 
 [dependencies]
+capnp = "0.28"
 clap = { version = "4.5", features = ["derive"] }
+thiserror = "2"
+
+[build-dependencies]
+capnpc = "0.28"
 
 [dev-dependencies]
 assert_cmd = "2"

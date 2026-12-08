@@ -2,7 +2,7 @@
 
 A single-node, multi-model inference server with YAML-defined model registries, per-request model routing, bounded admission, custom scheduling, streaming, cancellation, and observability. Model execution uses PyTorch and existing kernels; the serving path is the project.
 
-**Status:** Phase 0 bootstrap implemented. Serving, model workers, benchmarks, demo, and integration tests are not implemented yet.
+**Status:** Phase 0 bootstrap and Phase 1 reference worker implemented. HTTP serving, batching, benchmarks, demo, and integration tests are not implemented yet.
 
 - [Design overview](docs/design.md)
 
@@ -33,17 +33,19 @@ Inside the container:
 make setup
 make lint
 make test
+make worker-smoke
 make ci
 ```
 
-Do not install project toolchains on the host. GitHub Actions builds the same dev-container image and runs separate named checks: `formatting`, `lint`, `unit-tests`, phase-specific smoke checks, and later `integration-tests`. CI remains offline after dependency installation and uses no model downloads or GPU.
+Do not install project toolchains on the host. GitHub Actions builds the same dev-container image and runs separate named checks: `formatting`, `lint`, `unit-tests`, `worker-smoke`, later phase-specific smoke checks, and `integration-tests`. CI remains offline after dependency installation and uses no model downloads or GPU.
+
+`make worker-smoke` builds a tiny local Hugging Face fixture model and exercises the real worker over framed Cap'n Proto RPC.
 
 ## Planned later phases
 
 These commands are contracts for later phases and do not work yet:
 
 ```bash
-make worker-smoke
 make serve-smoke
 make batch-smoke
 make bench-smoke
