@@ -5,16 +5,33 @@ package(default_visibility = ["//visibility:public"])
 rust_library(
     name = "batchwright_lib",
     srcs = [
+        "admission.rs",
+        "error.rs",
+        "api.rs",
+        "config.rs",
+        "metrics.rs",
         "lib.rs",
         "rpc.rs",
+        "scheduler.rs",
+        "router.rs",
+        "registry.rs",
+        "worker.rs",
     ],
     crate_name = "batchwright",
     edition = "2021",
     deps = [
         "//schema:batchwright_capnp",
+        "@crates//:axum",
         "@crates//:capnp",
         "@crates//:clap",
+        "@crates//:serde",
+        "@crates//:serde_yaml_ng",
         "@crates//:thiserror",
+        "@crates//:futures-util",
+        "@crates//:serde_json",
+        "@crates//:tokio",
+        "@crates//:tracing",
+        "@crates//:uuid",
     ],
 )
 
@@ -25,6 +42,8 @@ rust_binary(
     deps = [
         ":batchwright_lib",
         "@crates//:clap",
+        "@crates//:tokio",
+        "@crates//:tracing-subscriber",
     ],
 )
 

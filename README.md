@@ -2,7 +2,7 @@
 
 A single-node, multi-model inference server with YAML-defined model registries, per-request model routing, bounded admission, custom scheduling, streaming, cancellation, and observability. Model execution uses PyTorch and existing kernels; the serving path is the project.
 
-**Status:** Phase 0 bootstrap and Phase 1 reference worker implemented. Bazel is the canonical build and test system. HTTP serving, batching, benchmarks, demo, and integration tests are not implemented yet.
+**Status:** Phase 0 bootstrap, Phase 1 reference worker, and Phase 2 serial multi-model server implemented on the Phase 2 branch. Bazel is the canonical build and test system. Batching, benchmarks, demo, and full-system integration tests are not implemented yet.
 
 - [Design overview](docs/design.md)
 
@@ -31,23 +31,24 @@ Inside the container:
 
 ```bash
 bazel build //...
+bazel run //src:batchwright -- serve --config examples/fixture.yaml
 bazel test //checks:formatting
 bazel test //checks:lint
 bazel test //checks:unit-tests
 bazel test //tests/worker:smoke
+bazel test //tests/server:smoke
 bazel test //...
 ```
 
-Do not install project toolchains on the host. GitHub Actions builds the same dev-container image and runs separate named checks: `build`, `formatting`, `lint`, `unit-tests`, `worker-smoke`, later phase-specific smoke checks, and `integration-tests`. CI remains offline after dependency installation and uses no model downloads or GPU.
+Do not install project toolchains on the host. GitHub Actions builds the same dev-container image and runs separate named checks: `build`, `formatting`, `lint`, `unit-tests`, `worker-smoke`, `serve-smoke`, later phase-specific smoke checks, and `integration-tests`. CI remains offline after dependency installation and uses no model downloads or GPU.
 
-The worker smoke check builds a tiny local Hugging Face fixture model and exercises the real worker over framed Cap'n Proto RPC.
+The worker smoke check builds a tiny local Hugging Face fixture model and exercises the real worker over framed Cap'n Proto RPC. The server smoke check starts the real Rust server with two scripted workers and verifies routing, readiness, streaming, queue isolation, crash isolation, and clean shutdown.
 
 ## Planned later phases
 
 These targets are contracts for later phases and do not work yet:
 
 ```bash
-bazel test //tests/server:smoke
 bazel test //tests/batch:smoke
 bazel test //tests/bench:smoke
 bazel test //demo:check

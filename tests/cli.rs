@@ -35,7 +35,7 @@ fn description_is_printed_without_arguments() {
         .assert()
         .success()
         .stdout(predicate::str::contains(
-            "Batchwright inference server bootstrap",
+            "Batchwright multi-model inference server",
         ));
 }
 

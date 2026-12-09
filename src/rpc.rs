@@ -96,10 +96,25 @@ pub fn write_envelope<W: Write>(
 
 /// Default reader limits for untrusted worker messages.
 pub fn reader_options() -> ReaderOptions {
+    reader_options_for(DEFAULT_MAX_FRAME_BYTES)
+}
+
+/// Reader limits sized for one configured maximum frame.
+pub fn reader_options_for(max_frame_bytes: usize) -> ReaderOptions {
     ReaderOptions {
-        traversal_limit_in_words: Some(DEFAULT_MAX_FRAME_BYTES / 8 + 1024),
+        traversal_limit_in_words: Some(max_frame_bytes / 8 + 1024),
         nesting_limit: READER_NESTING_LIMIT,
     }
+}
+
+/// Serializes one envelope into a complete framed byte vector.
+pub fn encode_envelope(
+    message: &Builder<HeapAllocator>,
+    max_frame_bytes: usize,
+) -> Result<Vec<u8>, RpcError> {
+    let mut encoded = Vec::new();
+    write_envelope(&mut encoded, message, max_frame_bytes)?;
+    Ok(encoded)
 }
 
 /// Reads, decodes, and validates one envelope from `reader`.
@@ -109,7 +124,11 @@ pub fn read_envelope<R: Read>(
     expected_model_id: Option<&str>,
 ) -> Result<Reader<OwnedSegments>, RpcError> {
     let payload = read_frame(reader, max_frame_bytes)?;
-    read_envelope_payload(&payload, reader_options(), expected_model_id)
+    read_envelope_payload(
+        &payload,
+        reader_options_for(max_frame_bytes),
+        expected_model_id,
+    )
 }
 
 /// Decodes and validates one already-framed envelope payload.

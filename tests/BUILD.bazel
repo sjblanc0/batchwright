@@ -23,3 +23,25 @@ rust_test(
         "@crates//:capnp",
     ],
 )
+
+rust_test(
+    name = "config_test",
+    srcs = ["config.rs"],
+    edition = "2021",
+    deps = [
+        "//src:batchwright_lib",
+        "@crates//:tempfile",
+    ],
+)
+
+rust_test(
+    name = "worker_supervisor_test",
+    srcs = ["worker_supervisor.rs"],
+    edition = "2021",
+    data = ["//tests/fixtures:fake_worker"],
+    deps = [
+        "//src:batchwright_lib",
+        "@crates//:tempfile",
+        "@crates//:tokio",
+    ],
+)
