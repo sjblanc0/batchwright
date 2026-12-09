@@ -1,0 +1,7 @@
+torch<3
+transformers>=4.40,<5
+tokenizers>=0.15,<1
+safetensors>=0.4,<1
+pycapnp>=2.0,<3
+pytest>=8
+ruff>=0.6

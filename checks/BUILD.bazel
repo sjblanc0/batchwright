@@ -1,0 +1,84 @@
+load("@rules_rust//rust:defs.bzl", "rust_clippy_test", "rustfmt_test")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+package(default_visibility = ["//visibility:public"])
+
+sh_test(
+    name = "ruff_format",
+    srcs = ["ruff.sh"],
+    args = [
+        "$(rootpath @pip//ruff:data)",
+        "format",
+    ],
+    data = [
+        "@pip//ruff:data",
+        "//:python_sources",
+    ],
+)
+
+sh_test(
+    name = "ruff_lint",
+    srcs = ["ruff.sh"],
+    args = [
+        "$(rootpath @pip//ruff:data)",
+        "lint",
+    ],
+    data = [
+        "@pip//ruff:data",
+        "//:python_sources",
+    ],
+)
+
+rustfmt_test(
+    name = "rustfmt",
+    targets = [
+        "//schema:batchwright_capnp",
+        "//src:batchwright",
+        "//src:batchwright_lib",
+        "//src:lib_test",
+        "//tests:cli_test",
+        "//tests:rpc_test",
+        "//tools/capnp_codegen:capnp_codegen",
+    ],
+    transitive = True,
+)
+
+rust_clippy_test(
+    name = "clippy",
+    targets = [
+        "//schema:batchwright_capnp",
+        "//src:batchwright",
+        "//src:batchwright_lib",
+        "//src:lib_test",
+        "//tests:cli_test",
+        "//tests:rpc_test",
+        "//tools/capnp_codegen:capnp_codegen",
+    ],
+    transitive = True,
+)
+
+test_suite(
+    name = "formatting",
+    tests = [
+        ":ruff_format",
+        ":rustfmt",
+    ],
+)
+
+test_suite(
+    name = "lint",
+    tests = [
+        ":clippy",
+        ":ruff_lint",
+    ],
+)
+
+test_suite(
+    name = "unit-tests",
+    tests = [
+        "//python/tests:unit",
+        "//src:lib_test",
+        "//tests:cli_test",
+        "//tests:rpc_test",
+    ],
+)

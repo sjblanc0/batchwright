@@ -1,0 +1,25 @@
+load("@rules_rust//rust:defs.bzl", "rust_test")
+
+package(default_visibility = ["//visibility:public"])
+
+rust_test(
+    name = "cli_test",
+    srcs = ["cli.rs"],
+    edition = "2021",
+    data = ["//src:batchwright"],
+    deps = [
+        "@crates//:assert_cmd",
+        "@crates//:predicates",
+    ],
+)
+
+rust_test(
+    name = "rpc_test",
+    srcs = ["rpc.rs"],
+    edition = "2021",
+    deps = [
+        "//schema:batchwright_capnp",
+        "//src:batchwright_lib",
+        "@crates//:capnp",
+    ],
+)

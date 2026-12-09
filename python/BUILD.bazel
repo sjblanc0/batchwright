@@ -1,0 +1,33 @@
+load("@rules_python//python:py_binary.bzl", "py_binary")
+load("@rules_python//python:py_library.bzl", "py_library")
+
+package(default_visibility = ["//visibility:public"])
+
+filegroup(
+    name = "all_py_sources",
+    srcs = glob(["**/*.py"]),
+)
+
+py_library(
+    name = "batchwright_worker",
+    srcs = glob(["batchwright_worker/*.py"]),
+    data = ["//schema:batchwright.capnp"],
+    imports = ["."],
+    deps = [
+        "@pip//pycapnp",
+        "@pip//safetensors",
+        "@pip//tokenizers",
+        "@pip//torch",
+        "@pip//transformers",
+    ],
+)
+
+py_binary(
+    name = "worker",
+    srcs = ["batchwright_worker/__main__.py"],
+    main = "batchwright_worker/__main__.py",
+    legacy_create_init = 0,
+    data = ["//schema:batchwright.capnp"],
+    imports = ["."],
+    deps = [":batchwright_worker"],
+)

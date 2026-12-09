@@ -5,6 +5,7 @@ ENV LANG=C.UTF-8
 
 ARG USER_UID=1000
 ARG USER_GID=1000
+ARG BAZELISK_VERSION=v1.31.0
 
 RUN apt-get update && apt-get install --yes --no-install-recommends \
         build-essential \
@@ -20,8 +21,14 @@ RUN apt-get update && apt-get install --yes --no-install-recommends \
         python3-pip \
         python3-venv \
         sudo \
+        unzip \
     && curl --fail --silent --show-error --location https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install --yes --no-install-recommends nodejs \
+    && curl --fail --silent --show-error --location \
+        "https://github.com/bazelbuild/bazelisk/releases/download/${BAZELISK_VERSION}/bazelisk-linux-amd64" \
+        --output /usr/local/bin/bazelisk \
+    && chmod 0755 /usr/local/bin/bazelisk \
+    && ln --symbolic /usr/local/bin/bazelisk /usr/local/bin/bazel \
     && rm -rf /var/lib/apt/lists/*
 
 RUN set -eux; \
@@ -60,6 +67,8 @@ USER vscode
 RUN curl --proto '=https' --tlsv1.2 --silent --show-error https://sh.rustup.rs \
         | sh -s -- -y --profile minimal --default-toolchain stable \
     && rustup component add rustfmt clippy
+
+RUN USE_BAZEL_VERSION=9.3.3 bazel version
 
 WORKDIR /workspaces/batchwright
 

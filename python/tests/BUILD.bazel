@@ -1,0 +1,57 @@
+load("@rules_python//python:py_library.bzl", "py_library")
+load("@rules_python//python:py_test.bzl", "py_test")
+
+package(default_visibility = ["//visibility:public"])
+
+filegroup(
+    name = "all_py_sources",
+    srcs = glob(["*.py"]),
+)
+
+py_library(
+    name = "fixtures",
+    srcs = ["fixtures.py"],
+    imports = ["."],
+    deps = [
+        "@pip//safetensors",
+        "@pip//tokenizers",
+        "@pip//torch",
+        "@pip//transformers",
+    ],
+)
+
+py_library(
+    name = "test_sources",
+    srcs = glob(["test_*.py"]),
+    imports = ["."],
+    deps = [
+        ":fixtures",
+        "//python:batchwright_worker",
+        "@pip//pycapnp",
+        "@pip//pytest",
+        "@pip//torch",
+        "@pip//transformers",
+    ],
+)
+
+py_test(
+    name = "unit",
+    srcs = ["pytest_runner.py"],
+    main = "pytest_runner.py",
+    legacy_create_init = 0,
+    args = [
+        "-q",
+        "python/tests",
+    ],
+    data = [
+        "//schema:batchwright.capnp",
+    ],
+    env = {
+        "PATH": "/usr/local/bin:/usr/bin:/bin",
+    },
+    deps = [
+        ":fixtures",
+        ":test_sources",
+        "@pip//pytest",
+    ],
+)

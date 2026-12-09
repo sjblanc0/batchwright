@@ -1,0 +1,41 @@
+load("@rules_python//python:py_binary.bzl", "py_binary")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+package(default_visibility = ["//visibility:public"])
+
+filegroup(
+    name = "all_py_sources",
+    srcs = glob(["*.py"]),
+)
+
+py_binary(
+    name = "worker_smoke",
+    srcs = ["worker_smoke.py"],
+    main = "worker_smoke.py",
+    legacy_create_init = 0,
+    data = [
+        "//python/tests:fixtures",
+        "//schema:batchwright.capnp",
+    ],
+    deps = [
+        "//python:batchwright_worker",
+        "//python/tests:fixtures",
+    ],
+)
+
+sh_test(
+    name = "smoke",
+    srcs = ["smoke.sh"],
+    args = [
+        "$(rootpath :worker_smoke)",
+        "$(rootpath //python:worker)",
+    ],
+    data = [
+        ":worker_smoke",
+        "//python:worker",
+        "//schema:batchwright.capnp",
+    ],
+    env = {
+        "PATH": "/usr/local/bin:/usr/bin:/bin",
+    },
+)

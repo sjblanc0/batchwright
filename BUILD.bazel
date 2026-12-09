@@ -1,0 +1,11 @@
+package(default_visibility = ["//visibility:public"])
+
+filegroup(
+    name = "python_sources",
+    srcs = [
+        "pyproject.toml",
+        "//python:all_py_sources",
+        "//python/tests:all_py_sources",
+        "//tests/worker:all_py_sources",
+    ],
+)
