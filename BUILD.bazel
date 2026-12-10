@@ -6,6 +6,7 @@ filegroup(
         "pyproject.toml",
         "//python:all_py_sources",
         "//python/tests:all_py_sources",
+        "//tests/batch:all_py_sources",
         "//tests/worker:all_py_sources",
     ],
 )

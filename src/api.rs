@@ -507,10 +507,7 @@ impl SseState {
 
             match event {
                 JobEvent::Started => {}
-                JobEvent::Token { text, .. } => {
-                    if text.is_empty() {
-                        continue;
-                    }
+                JobEvent::Token { token_id, text, .. } => {
                     self.timing.observe(&text);
                     self.sequence += 1;
                     let payload = json!({
@@ -521,7 +518,7 @@ impl SseState {
                         "sequence": self.sequence,
                         "choices": [{
                             "index": 0,
-                            "delta": {"text": text},
+                            "delta": {"text": text, "token_id": token_id},
                             "finish_reason": null,
                         }],
                     });

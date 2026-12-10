@@ -7,6 +7,7 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any, BinaryIO
 
+from batchwright_worker.batched import CachedRuntime
 from batchwright_worker.rpc import (
     DEFAULT_MAX_FRAME_BYTES,
     ConnectionClosed,
@@ -21,7 +22,6 @@ from batchwright_worker.runtime import (
     GenerationError,
     GenerationRequest,
     ModelConfig,
-    ReferenceRuntime,
     Runtime,
     TokenDelta,
 )
@@ -47,7 +47,7 @@ class WorkerServer:
         input_stream: BinaryIO,
         output_stream: BinaryIO,
         *,
-        runtime_factory: Any = ReferenceRuntime,
+        runtime_factory: Any = CachedRuntime,
         max_frame_bytes: int = DEFAULT_MAX_FRAME_BYTES,
     ) -> None:
         self._input = input_stream
@@ -101,6 +101,10 @@ class WorkerServer:
             return self._handle_hello(envelope)
         if message_type == "generate":
             return self._handle_generate(envelope)
+        if message_type == "prefill":
+            return self._handle_prefill(envelope)
+        if message_type == "decode":
+            return self._handle_decode(envelope)
         if message_type == "cancel":
             self._handle_cancel(envelope)
             return True
@@ -108,17 +112,6 @@ class WorkerServer:
         if message_type == "shutdown":
             self._handle_shutdown()
             return False
-
-        if message_type in {"prefill", "decode"}:
-            self._send_error(
-                request_id=int(envelope.requestId),
-                sequence_id=int(envelope.sequenceId),
-                event_seq=1,
-                code="unsupported",
-                message=f"{message_type} is not implemented in the reference worker",
-                fatal=False,
-            )
-            return True
 
         self._safe_fatal_error(
             "protocol_error",
@@ -240,14 +233,196 @@ class WorkerServer:
         self._generation_thread.start()  # type: ignore[union-attr]
         return True
 
+    def _handle_prefill(self, envelope: Any) -> bool:
+        if self._model_id is None:
+            self._safe_fatal_error("hello_required", "prefill arrived before hello")
+            return False
+        if str(envelope.modelId) != self._model_id:
+            self._send_error(
+                request_id=int(envelope.requestId),
+                sequence_id=int(envelope.sequenceId),
+                event_seq=1,
+                code="model_mismatch",
+                message="request model ID does not match the loaded model",
+                fatal=False,
+            )
+            self._send_step_done(int(envelope.requestId))
+            return True
+
+        request = envelope.prefill
+        generation_request = GenerationRequest(
+            request_id=int(envelope.requestId),
+            sequence_id=int(envelope.sequenceId),
+            model_id=str(envelope.modelId),
+            prompt=str(request.prompt),
+            max_tokens=int(request.maxTokens),
+            temperature=float(request.temperature),
+            top_p=float(request.topP),
+            seed=int(request.seed) if request.hasSeed else None,
+        )
+        with self._state_lock:
+            serial_active = self._active is not None
+        if serial_active:
+            self._send_error(
+                request_id=generation_request.request_id,
+                sequence_id=generation_request.sequence_id,
+                event_seq=1,
+                code="busy",
+                message="a serial generation is active",
+                fatal=False,
+            )
+            self._send_step_done(generation_request.request_id)
+            return True
+
+        try:
+            events = self._runtime.prefill(generation_request)
+        except GenerationError as exc:
+            self._send_error(
+                request_id=generation_request.request_id,
+                sequence_id=generation_request.sequence_id,
+                event_seq=1,
+                code=exc.code,
+                message=exc.message,
+                fatal=False,
+            )
+            self._send_step_done(generation_request.request_id)
+            return True
+        except Exception as exc:  # noqa: BLE001 - request-local prefill failure
+            logger.exception("prefill failed for request %s", generation_request.request_id)
+            self._send_error(
+                request_id=generation_request.request_id,
+                sequence_id=generation_request.sequence_id,
+                event_seq=1,
+                code="internal_error",
+                message=str(exc),
+                fatal=False,
+            )
+            self._send_step_done(generation_request.request_id)
+            return True
+
+        self._send_sequence_events(events)
+        self._send_step_done(generation_request.request_id)
+        return True
+
+    def _handle_decode(self, envelope: Any) -> bool:
+        command_id = int(envelope.requestId)
+        if self._model_id is None:
+            self._safe_fatal_error("hello_required", "decode arrived before hello")
+            return False
+        if str(envelope.modelId) != self._model_id:
+            self._send_error(
+                request_id=command_id,
+                sequence_id=0,
+                event_seq=1,
+                code="model_mismatch",
+                message="request model ID does not match the loaded model",
+                fatal=False,
+            )
+            self._send_step_done(command_id)
+            return True
+
+        with self._state_lock:
+            serial_active = self._active is not None
+        if serial_active:
+            self._send_error(
+                request_id=command_id,
+                sequence_id=0,
+                event_seq=1,
+                code="busy",
+                message="a serial generation is active",
+                fatal=False,
+            )
+            self._send_step_done(command_id)
+            return True
+
+        sequence_ids = [int(sequence_id) for sequence_id in envelope.decode.sequenceIds]
+        try:
+            events = self._runtime.decode(sequence_ids)
+        except GenerationError as exc:
+            self._send_error(
+                request_id=command_id,
+                sequence_id=0,
+                event_seq=1,
+                code=exc.code,
+                message=exc.message,
+                fatal=False,
+            )
+            self._send_step_done(command_id)
+            return True
+        except Exception as exc:  # noqa: BLE001 - request-local decode failure
+            logger.exception("decode failed for command %s", command_id)
+            self._send_error(
+                request_id=command_id,
+                sequence_id=0,
+                event_seq=1,
+                code="internal_error",
+                message=str(exc),
+                fatal=False,
+            )
+            self._send_step_done(command_id)
+            return True
+
+        self._send_sequence_events(events)
+        self._send_step_done(command_id)
+        return True
+
+    def _send_step_done(self, request_id: int) -> None:
+        envelope = new_envelope(
+            request_id=request_id,
+            sequence_id=0,
+            event_seq=0,
+            model_id=self._model_id or "",
+        )
+        envelope.init("stepDone")
+        self._send(envelope)
+
+    def _send_sequence_events(self, events: Any) -> None:
+        event_seq = 1
+        for event in events:
+            envelope = new_envelope(
+                request_id=event.request_id,
+                sequence_id=event.sequence_id,
+                event_seq=event_seq,
+                model_id=self._model_id or "",
+            )
+            event_seq += 1
+            if event.kind == "token":
+                token = envelope.init("token")
+                token.tokenId = event.token_id
+                token.text = event.text
+            elif event.kind == "finished":
+                finished = envelope.init("finished")
+                finished.finishReason = event.finish_reason
+                finished.promptTokens = event.prompt_tokens
+                finished.completionTokens = event.completion_tokens
+            elif event.kind == "cancelled":
+                cancelled = envelope.init("cancelled")
+                cancelled.reason = event.finish_reason or "cancelled"
+                cancelled.promptTokens = event.prompt_tokens
+                cancelled.completionTokens = event.completion_tokens
+            elif event.kind == "error":
+                error = envelope.init("error")
+                error.code = event.code
+                error.message = event.message
+                error.fatal = False
+            else:
+                raise RuntimeError(f"unknown sequence event: {event.kind}")
+            self._send(envelope)
+
     def _handle_cancel(self, envelope: Any) -> None:
         target = int(envelope.cancel.sequenceId) or int(envelope.requestId)
         with self._state_lock:
             active = self._active
-            if active is None:
-                return
+        if active is not None:
             if target in (active.request.request_id, active.request.sequence_id):
                 active.cancel_event.set()
+            return
+
+        cancel_sequence = getattr(self._runtime, "cancel_sequence", None)
+        if cancel_sequence is not None:
+            events = cancel_sequence(target)
+            if events:
+                self._send_sequence_events(events)
 
     def _handle_shutdown(self) -> None:
         self._cancel_active()

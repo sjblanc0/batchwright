@@ -73,6 +73,12 @@ pub struct ModelMetrics {
     ttft: Histogram,
     request_duration: Histogram,
     inter_token: Histogram,
+    prefill_duration: Histogram,
+    decode_duration: Histogram,
+    prefill_tokens: AtomicU64,
+    batch_size: AtomicU64,
+    max_batch_size: AtomicU64,
+    cancellations: AtomicU64,
 }
 
 impl ModelMetrics {
@@ -107,6 +113,28 @@ impl ModelMetrics {
 
     pub fn observe_inter_token(&self, duration: Duration) {
         self.inter_token.observe(duration);
+    }
+
+    pub fn observe_prefill_duration(&self, duration: Duration) {
+        self.prefill_duration.observe(duration);
+    }
+
+    pub fn observe_decode_duration(&self, duration: Duration) {
+        self.decode_duration.observe(duration);
+    }
+
+    pub fn record_prefill_tokens(&self, tokens: u32) {
+        self.prefill_tokens
+            .fetch_add(u64::from(tokens), Ordering::Relaxed);
+    }
+
+    pub fn record_batch_size(&self, size: u64) {
+        self.batch_size.store(size, Ordering::Relaxed);
+        self.max_batch_size.fetch_max(size, Ordering::Relaxed);
+    }
+
+    pub fn record_cancellation(&self) {
+        self.cancellations.fetch_add(1, Ordering::Relaxed);
     }
 
     pub fn set_active(&self, active: u64) {
@@ -186,6 +214,30 @@ impl ModelMetrics {
             .render("batchwright_request_duration_seconds", model, output);
         self.inter_token
             .render("batchwright_inter_token_seconds", model, output);
+        self.prefill_duration
+            .render("batchwright_prefill_seconds", model, output);
+        self.decode_duration
+            .render("batchwright_decode_seconds", model, output);
+        let _ = writeln!(
+            output,
+            "batchwright_prefill_tokens_total{{model=\"{model}\"}} {}",
+            self.prefill_tokens.load(Ordering::Relaxed)
+        );
+        let _ = writeln!(
+            output,
+            "batchwright_decode_batch_size{{model=\"{model}\"}} {}",
+            self.batch_size.load(Ordering::Relaxed)
+        );
+        let _ = writeln!(
+            output,
+            "batchwright_decode_batch_size_max{{model=\"{model}\"}} {}",
+            self.max_batch_size.load(Ordering::Relaxed)
+        );
+        let _ = writeln!(
+            output,
+            "batchwright_cancelled_requests_total{{model=\"{model}\"}} {}",
+            self.cancellations.load(Ordering::Relaxed)
+        );
     }
 }
 
@@ -236,6 +288,11 @@ mod tests {
         alpha.record_error("queue_full");
         alpha.record_tokens(3, 5);
         alpha.observe_ttft(Duration::from_millis(20));
+        alpha.observe_prefill_duration(Duration::from_millis(2));
+        alpha.observe_decode_duration(Duration::from_millis(3));
+        alpha.record_prefill_tokens(7);
+        alpha.record_batch_size(3);
+        alpha.record_cancellation();
         alpha.set_active(1);
 
         let rendered = metrics.render([("alpha".to_string(), true), ("beta".to_string(), false)]);
@@ -249,6 +306,11 @@ mod tests {
             rendered.contains("batchwright_ttft_seconds_bucket{model=\"alpha\",le=\"0.025\"} 1")
         );
         assert!(rendered.contains("batchwright_worker_ready{model=\"beta\"} 0"));
+        assert!(rendered.contains("batchwright_prefill_seconds_count{model=\"alpha\"} 1"));
+        assert!(rendered.contains("batchwright_decode_seconds_count{model=\"alpha\"} 1"));
+        assert!(rendered.contains("batchwright_prefill_tokens_total{model=\"alpha\"} 7"));
+        assert!(rendered.contains("batchwright_decode_batch_size{model=\"alpha\"} 3"));
+        assert!(rendered.contains("batchwright_cancelled_requests_total{model=\"alpha\"} 1"));
         assert!(!rendered.contains("prompt="));
     }
 }

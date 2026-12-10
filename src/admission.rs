@@ -153,6 +153,23 @@ impl AdmissionQueue {
         self.metrics.set_waiting(state.waiting.len() as u64);
     }
 
+    pub fn take_waiting(&self) -> Option<Arc<Job>> {
+        let mut state = self.state.lock().expect("admission queue poisoned");
+        let job = state.waiting.pop_front();
+        self.metrics.set_waiting(state.waiting.len() as u64);
+        job
+    }
+
+    pub fn push_front_waiting(&self, job: Arc<Job>) {
+        let mut state = self.state.lock().expect("admission queue poisoned");
+        state.waiting.push_front(job);
+        self.metrics.set_waiting(state.waiting.len() as u64);
+    }
+
+    pub async fn notified(&self) {
+        self.notify.notified().await;
+    }
+
     pub fn drain_waiting(&self) -> Vec<Arc<Job>> {
         let mut state = self.state.lock().expect("admission queue poisoned");
         let waiting = state.waiting.drain(..).collect();

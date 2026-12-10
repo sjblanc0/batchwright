@@ -121,7 +121,17 @@ fn missing_model_directory_is_rejected() {
 }
 
 #[test]
-fn batched_mode_is_rejected_in_phase_two() {
+fn batched_mode_is_accepted_with_multiple_sequences() {
+    let (dir, path) = fixture();
+    let yaml = valid_yaml()
+        .replace("mode: serial", "mode: batched")
+        .replace("max_active_sequences: 1", "max_active_sequences: 2");
+    fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+    assert!(Config::load(&path).is_ok());
+}
+
+#[test]
+fn batched_mode_requires_multiple_sequences() {
     let (dir, path) = fixture();
     let yaml = valid_yaml().replace("mode: serial", "mode: batched");
     fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
