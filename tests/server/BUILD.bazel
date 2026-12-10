@@ -1,0 +1,53 @@
+load("@rules_rust//rust:defs.bzl", "rust_test")
+
+package(default_visibility = ["//visibility:public"])
+
+rust_test(
+    name = "serve_smoke",
+    srcs = [
+        "common.rs",
+        "serve_smoke.rs",
+    ],
+    edition = "2021",
+    crate_root = "serve_smoke.rs",
+    data = [
+        "//src:batchwright",
+        "//tests/fixtures:fake_worker",
+    ],
+    deps = [
+        "@crates//:libc",
+        "@crates//:reqwest",
+        "@crates//:serde_json",
+        "@crates//:tempfile",
+        "@crates//:tokio",
+    ],
+)
+
+rust_test(
+    name = "integration_api",
+    srcs = [
+        "common.rs",
+        "integration_api.rs",
+    ],
+    crate_root = "integration_api.rs",
+    edition = "2021",
+    data = [
+        "//src:batchwright",
+        "//tests/fixtures:fake_worker",
+    ],
+    deps = [
+        "@crates//:libc",
+        "@crates//:reqwest",
+        "@crates//:serde_json",
+        "@crates//:tempfile",
+        "@crates//:tokio",
+    ],
+)
+
+test_suite(
+    name = "smoke",
+    tests = [
+        ":integration_api",
+        ":serve_smoke",
+    ],
+)

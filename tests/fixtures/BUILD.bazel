@@ -1,0 +1,13 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary")
+
+package(default_visibility = ["//visibility:public"])
+
+rust_binary(
+    name = "fake_worker",
+    srcs = ["fake_worker.rs"],
+    edition = "2021",
+    deps = [
+        "//src:batchwright_lib",
+        "@crates//:capnp",
+    ],
+)
