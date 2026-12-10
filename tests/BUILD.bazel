@@ -25,6 +25,16 @@ rust_test(
 )
 
 rust_test(
+    name = "batched_scheduler_test",
+    srcs = ["batched_scheduler.rs"],
+    edition = "2021",
+    deps = [
+        "//src:batchwright_lib",
+        "@crates//:tokio",
+    ],
+)
+
+rust_test(
     name = "config_test",
     srcs = ["config.rs"],
     edition = "2021",

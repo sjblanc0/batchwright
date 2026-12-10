@@ -25,6 +25,7 @@ struct Envelope {
     cancelled @14 :CancelledEvent;
     error @15 :ErrorEvent;
     bye @16 :Bye;
+    stepDone @17 :StepDone;
   }
 }
 
@@ -98,3 +99,5 @@ struct ErrorEvent {
 }
 
 struct Bye {}
+
+struct StepDone {}

@@ -234,15 +234,18 @@ pub struct SchedulerConfig {
 
 impl SchedulerConfig {
     fn validate(&self, model_id: &str, max_model_len: u32) -> Result<(), ConfigError> {
-        if self.mode == SchedulerMode::Batched {
-            return Err(validation(format!(
-                "model {model_id} scheduler.mode batched is not supported until Phase 3"
-            )));
-        }
-        if self.max_active_sequences != 1 {
-            return Err(validation(format!(
-                "model {model_id} serial scheduler requires max_active_sequences = 1"
-            )));
+        match self.mode {
+            SchedulerMode::Serial if self.max_active_sequences != 1 => {
+                return Err(validation(format!(
+                    "model {model_id} serial scheduler requires max_active_sequences = 1"
+                )));
+            }
+            SchedulerMode::Batched if self.max_active_sequences < 2 => {
+                return Err(validation(format!(
+                    "model {model_id} batched scheduler requires max_active_sequences >= 2"
+                )));
+            }
+            _ => {}
         }
         if self.max_prefill_tokens_per_iteration == 0
             || self.max_decode_tokens_per_iteration == 0

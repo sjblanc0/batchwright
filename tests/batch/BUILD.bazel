@@ -1,0 +1,25 @@
+load("@rules_python//python:py_test.bzl", "py_test")
+
+package(default_visibility = ["//visibility:public"])
+
+filegroup(
+    name = "all_py_sources",
+    srcs = glob(["*.py"]),
+)
+
+py_test(
+    name = "smoke",
+    srcs = ["batch_smoke.py"],
+    main = "batch_smoke.py",
+    legacy_create_init = 0,
+    data = [
+        "//python:worker",
+        "//src:batchwright",
+    ],
+    env = {
+        "PATH": "/usr/local/bin:/usr/bin:/bin",
+    },
+    deps = [
+        "//python/tests:fixtures",
+    ],
+)

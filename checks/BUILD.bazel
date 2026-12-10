@@ -36,6 +36,7 @@ rustfmt_test(
         "//src:batchwright",
         "//src:batchwright_lib",
         "//src:lib_test",
+        "//tests:batched_scheduler_test",
         "//tests:cli_test",
         "//tests:config_test",
         "//tests:rpc_test",
@@ -55,6 +56,7 @@ rust_clippy_test(
         "//src:batchwright",
         "//src:batchwright_lib",
         "//src:lib_test",
+        "//tests:batched_scheduler_test",
         "//tests:cli_test",
         "//tests:config_test",
         "//tests:rpc_test",
@@ -88,6 +90,7 @@ test_suite(
     tests = [
         "//python/tests:unit",
         "//src:lib_test",
+        "//tests:batched_scheduler_test",
         "//tests:cli_test",
         "//tests:config_test",
         "//tests:rpc_test",

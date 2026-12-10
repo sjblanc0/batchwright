@@ -18,10 +18,10 @@ models:
       queue_timeout_ms: 30000
       client_buffer_capacity: 16
     scheduler:
-      mode: serial
-      max_active_sequences: 1
+      mode: batched
+      max_active_sequences: 4
       max_prefill_tokens_per_iteration: 256
-      max_decode_tokens_per_iteration: 1
+      max_decode_tokens_per_iteration: 4
       max_request_output_tokens: 128
 
   - id: tiny-beta
@@ -35,8 +35,8 @@ models:
       queue_timeout_ms: 30000
       client_buffer_capacity: 16
     scheduler:
-      mode: serial
-      max_active_sequences: 1
+      mode: batched
+      max_active_sequences: 4
       max_prefill_tokens_per_iteration: 256
-      max_decode_tokens_per_iteration: 1
+      max_decode_tokens_per_iteration: 4
       max_request_output_tokens: 128

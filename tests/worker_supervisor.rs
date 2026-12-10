@@ -170,10 +170,11 @@ async fn two_workers_shutdown_independently() {
         "alpha",
         &["--shutdown-dir", marker.as_str(), "--token-delay-ms", "0"],
     );
-    let (beta_spec, _beta_dir) = spec(
+    let (mut beta_spec, _beta_dir) = spec(
         "slow-beta",
         &["--shutdown-dir", marker.as_str(), "--token-delay-ms", "0"],
     );
+    beta_spec.startup_timeout = Duration::from_secs(2);
     let alpha = WorkerHandle::spawn(alpha_spec).await;
     let beta = WorkerHandle::spawn(beta_spec).await;
     assert!(alpha.wait_ready(Duration::from_secs(2)).await.ready);

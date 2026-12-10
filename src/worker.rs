@@ -64,24 +64,35 @@ pub struct GenerationParams {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WorkerEvent {
     Token {
+        request_id: u64,
+        sequence_id: u64,
         token_id: i32,
         text: String,
         event_seq: u32,
     },
     Finished {
+        request_id: u64,
+        sequence_id: u64,
         finish_reason: String,
         prompt_tokens: u32,
         completion_tokens: u32,
     },
     Cancelled {
+        request_id: u64,
+        sequence_id: u64,
         reason: String,
         prompt_tokens: u32,
         completion_tokens: u32,
     },
     Error {
+        request_id: u64,
+        sequence_id: u64,
         code: String,
         message: String,
         fatal: bool,
+    },
+    StepDone {
+        request_id: u64,
     },
 }
 
@@ -127,6 +138,16 @@ pub struct WorkerHandle {
 
 impl WorkerHandle {
     pub async fn spawn(spec: WorkerSpec) -> Self {
+        Self::spawn_inner(spec, None).await
+    }
+
+    pub async fn spawn_batched(spec: WorkerSpec) -> (Self, mpsc::Receiver<WorkerEvent>) {
+        let capacity = spec.event_buffer_capacity.max(64);
+        let (batch_tx, batch_rx) = mpsc::channel(capacity);
+        (Self::spawn_inner(spec, Some(batch_tx)).await, batch_rx)
+    }
+
+    async fn spawn_inner(spec: WorkerSpec, batch_tx: Option<mpsc::Sender<WorkerEvent>>) -> Self {
         let (status_tx, status_rx) = watch::channel(WorkerStatus::default());
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let pending = Arc::new(Mutex::new(HashMap::new()));
@@ -180,6 +201,7 @@ impl WorkerHandle {
             pending,
             status_tx,
             shutdown_rx,
+            batch_tx,
         ));
 
         handle
@@ -286,8 +308,67 @@ impl WorkerHandle {
             command_tx,
         })
     }
+
+    pub async fn prefill(
+        &self,
+        command_id: u64,
+        sequence_id: u64,
+        params: &GenerationParams,
+    ) -> Result<(), WorkerError> {
+        let Some(command_tx) = self.batch_sender()? else {
+            return Err(WorkerError::Closed);
+        };
+        let frame = build_prefill_frame(
+            &self.spec.model_id,
+            command_id,
+            sequence_id,
+            params,
+            self.spec.max_rpc_frame_bytes,
+        )?;
+        command_tx
+            .send(frame)
+            .await
+            .map_err(|_| WorkerError::Closed)
+    }
+
+    pub async fn decode(&self, command_id: u64, sequence_ids: &[u64]) -> Result<(), WorkerError> {
+        let Some(command_tx) = self.batch_sender()? else {
+            return Err(WorkerError::Closed);
+        };
+        let frame = build_decode_frame(
+            &self.spec.model_id,
+            command_id,
+            sequence_ids,
+            self.spec.max_rpc_frame_bytes,
+        )?;
+        command_tx
+            .send(frame)
+            .await
+            .map_err(|_| WorkerError::Closed)
+    }
+
+    pub async fn cancel_sequence(&self, sequence_id: u64) {
+        let Ok(Some(command_tx)) = self.batch_sender() else {
+            return;
+        };
+        if let Ok(frame) = build_cancel_frame(
+            &self.spec.model_id,
+            sequence_id,
+            self.spec.max_rpc_frame_bytes,
+        ) {
+            let _ = command_tx.send(frame).await;
+        }
+    }
+
+    fn batch_sender(&self) -> Result<Option<mpsc::Sender<Vec<u8>>>, WorkerError> {
+        if !self.status().ready {
+            return Err(WorkerError::NotReady);
+        }
+        Ok(self.command_tx.clone())
+    }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_worker(
     mut child: Child,
     spec: WorkerSpec,
@@ -296,6 +377,7 @@ async fn run_worker(
     pending: Arc<Mutex<HashMap<u64, mpsc::Sender<WorkerEvent>>>>,
     status_tx: watch::Sender<WorkerStatus>,
     mut shutdown_rx: watch::Receiver<bool>,
+    batch_tx: Option<mpsc::Sender<WorkerEvent>>,
 ) {
     let Some(stdin) = child.stdin.take() else {
         mark_failed(&status_tx, "worker stdin unavailable");
@@ -316,6 +398,7 @@ async fn run_worker(
         spec.model_id.clone(),
         spec.max_rpc_frame_bytes,
         pending.clone(),
+        batch_tx,
         ready_tx,
         failure_tx.clone(),
     ));
@@ -516,6 +599,7 @@ async fn reader_task(
     model_id: String,
     max_rpc_frame_bytes: usize,
     pending: Arc<Mutex<HashMap<u64, mpsc::Sender<WorkerEvent>>>>,
+    batch_tx: Option<mpsc::Sender<WorkerEvent>>,
     ready_tx: oneshot::Sender<Result<ReadyMetadata, String>>,
     failure_tx: watch::Sender<Option<String>>,
 ) {
@@ -546,7 +630,11 @@ async fn reader_task(
                 let _ = sender.send(Ok(metadata));
             }
             InboundAction::Token { request_id, event } => {
-                if let Err(error) = deliver_event(&pending, request_id, event).await {
+                if let Some(batch_tx) = batch_tx.as_ref() {
+                    if batch_tx.send(event).await.is_err() {
+                        return;
+                    }
+                } else if let Err(error) = deliver_event(&pending, request_id, event).await {
                     let _ = failure_tx.send(Some(error));
                     return;
                 }
@@ -556,12 +644,31 @@ async fn reader_task(
                 event,
                 fatal,
             } => {
-                if let Err(error) = deliver_terminal_event(&pending, request_id, event).await {
+                if let Some(batch_tx) = batch_tx.as_ref() {
+                    if batch_tx.send(event).await.is_err() {
+                        return;
+                    }
+                } else if let Err(error) = deliver_terminal_event(&pending, request_id, event).await
+                {
                     let _ = failure_tx.send(Some(error));
                     return;
                 }
                 if fatal {
                     let _ = failure_tx.send(Some("worker sent a fatal request error".into()));
+                    return;
+                }
+            }
+            InboundAction::StepDone { request_id } => {
+                let Some(batch_tx) = batch_tx.as_ref() else {
+                    let _ =
+                        failure_tx.send(Some("unexpected step completion in serial mode".into()));
+                    return;
+                };
+                if batch_tx
+                    .send(WorkerEvent::StepDone { request_id })
+                    .await
+                    .is_err()
+                {
                     return;
                 }
             }
@@ -580,6 +687,9 @@ enum InboundAction {
         request_id: u64,
         event: WorkerEvent,
         fatal: bool,
+    },
+    StepDone {
+        request_id: u64,
     },
     Bye,
 }
@@ -600,6 +710,7 @@ fn parse_inbound(
         .get_root::<schema::envelope::Reader>()
         .map_err(|error| format!("worker envelope invalid: {error}"))?;
     let request_id = envelope.get_request_id();
+    let sequence_id = envelope.get_sequence_id();
     let event_seq = envelope.get_event_seq();
     let which = envelope
         .which()
@@ -616,6 +727,8 @@ fn parse_inbound(
             Ok(InboundAction::Token {
                 request_id,
                 event: WorkerEvent::Token {
+                    request_id,
+                    sequence_id,
                     token_id: token.get_token_id(),
                     text,
                     event_seq,
@@ -628,6 +741,8 @@ fn parse_inbound(
             Ok(InboundAction::Terminal {
                 request_id,
                 event: WorkerEvent::Finished {
+                    request_id,
+                    sequence_id,
                     finish_reason,
                     prompt_tokens: finished.get_prompt_tokens(),
                     completion_tokens: finished.get_completion_tokens(),
@@ -642,6 +757,8 @@ fn parse_inbound(
             Ok(InboundAction::Terminal {
                 request_id,
                 event: WorkerEvent::Cancelled {
+                    request_id,
+                    sequence_id,
                     reason,
                     prompt_tokens: cancelled.get_prompt_tokens(),
                     completion_tokens: cancelled.get_completion_tokens(),
@@ -657,6 +774,8 @@ fn parse_inbound(
             Ok(InboundAction::Terminal {
                 request_id,
                 event: WorkerEvent::Error {
+                    request_id,
+                    sequence_id,
                     code,
                     message,
                     fatal,
@@ -664,6 +783,7 @@ fn parse_inbound(
                 fatal,
             })
         }
+        schema::envelope::Which::StepDone(_) => Ok(InboundAction::StepDone { request_id }),
         schema::envelope::Which::Bye(_) => Ok(InboundAction::Bye),
         _ => Err("worker sent a server-only message".into()),
     }
@@ -757,8 +877,10 @@ fn fail_pending(
         let mut pending = pending.lock().expect("worker pending map poisoned");
         std::mem::take(&mut *pending)
     };
-    for (_, sender) in pending {
+    for (request_id, sender) in pending {
         let _ = sender.try_send(WorkerEvent::Error {
+            request_id,
+            sequence_id: 0,
             code: code.to_owned(),
             message: message.to_owned(),
             fatal: true,
@@ -877,6 +999,55 @@ fn build_generate_frame(
         generate.set_top_p(params.top_p);
         generate.set_has_seed(params.seed.is_some());
         generate.set_seed(params.seed.unwrap_or(0));
+    }
+    rpc::encode_envelope(&message, max_rpc_frame_bytes)
+}
+
+fn build_prefill_frame(
+    model_id: &str,
+    command_id: u64,
+    sequence_id: u64,
+    params: &GenerationParams,
+    max_rpc_frame_bytes: usize,
+) -> Result<Vec<u8>, rpc::RpcError> {
+    let mut message = Builder::new_default();
+    {
+        let mut envelope = message.init_root::<schema::envelope::Builder>();
+        envelope.set_version(rpc::PROTOCOL_VERSION);
+        envelope.set_request_id(command_id);
+        envelope.set_sequence_id(sequence_id);
+        envelope.set_event_seq(0);
+        envelope.set_model_id(model_id);
+        let mut prefill = envelope.init_prefill();
+        prefill.set_prompt(params.prompt.as_str());
+        prefill.set_max_tokens(params.max_tokens);
+        prefill.set_temperature(params.temperature);
+        prefill.set_top_p(params.top_p);
+        prefill.set_has_seed(params.seed.is_some());
+        prefill.set_seed(params.seed.unwrap_or(0));
+    }
+    rpc::encode_envelope(&message, max_rpc_frame_bytes)
+}
+
+fn build_decode_frame(
+    model_id: &str,
+    command_id: u64,
+    sequence_ids: &[u64],
+    max_rpc_frame_bytes: usize,
+) -> Result<Vec<u8>, rpc::RpcError> {
+    let mut message = Builder::new_default();
+    {
+        let mut envelope = message.init_root::<schema::envelope::Builder>();
+        envelope.set_version(rpc::PROTOCOL_VERSION);
+        envelope.set_request_id(command_id);
+        envelope.set_sequence_id(0);
+        envelope.set_event_seq(0);
+        envelope.set_model_id(model_id);
+        let decode = envelope.init_decode();
+        let mut ids = decode.init_sequence_ids(sequence_ids.len() as u32);
+        for (index, sequence_id) in sequence_ids.iter().enumerate() {
+            ids.set(index as u32, *sequence_id);
+        }
     }
     rpc::encode_envelope(&message, max_rpc_frame_bytes)
 }

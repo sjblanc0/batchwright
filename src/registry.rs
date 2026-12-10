@@ -79,19 +79,36 @@ impl ModelRegistry {
                 max_rpc_frame_bytes: config.worker.max_rpc_frame_bytes,
                 event_buffer_capacity: model.admission.client_buffer_capacity,
             };
-            let worker = WorkerHandle::spawn(spec).await;
-            spawn_status_watcher(&worker, model_metrics.clone());
             let queue = Arc::new(AdmissionQueue::new(
                 model.admission.max_waiting_requests,
                 model_metrics.clone(),
             ));
-            let runtime = Arc::new(ModelRuntime {
-                config: model.clone(),
-                worker,
-                queue,
-                metrics: model_metrics,
-            });
-            scheduler::spawn(runtime.clone(), shutdown_rx.clone());
+            let runtime = match model.scheduler.mode {
+                SchedulerMode::Serial => {
+                    let worker = WorkerHandle::spawn(spec).await;
+                    spawn_status_watcher(&worker, model_metrics.clone());
+                    let runtime = Arc::new(ModelRuntime {
+                        config: model.clone(),
+                        worker,
+                        queue,
+                        metrics: model_metrics,
+                    });
+                    scheduler::spawn(runtime.clone(), shutdown_rx.clone());
+                    runtime
+                }
+                SchedulerMode::Batched => {
+                    let (worker, batch_events) = WorkerHandle::spawn_batched(spec).await;
+                    spawn_status_watcher(&worker, model_metrics.clone());
+                    let runtime = Arc::new(ModelRuntime {
+                        config: model.clone(),
+                        worker,
+                        queue,
+                        metrics: model_metrics,
+                    });
+                    scheduler::spawn_batched(runtime.clone(), batch_events, shutdown_rx.clone());
+                    runtime
+                }
+            };
             runtimes.push(runtime);
         }
 
