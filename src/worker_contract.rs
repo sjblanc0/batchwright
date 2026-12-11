@@ -1,4 +1,4 @@
-//! Scheduler-facing worker backend contracts.
+//! Scheduler-facing Worker contracts.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -105,7 +105,7 @@ impl WorkerCapabilities {
         match mode {
             SchedulerMode::Serial => Ok(()),
             SchedulerMode::Batched if self.stateful && self.batching => Ok(()),
-            SchedulerMode::Batched => Err("worker backend does not support batched scheduling"),
+            SchedulerMode::Batched => Err("Worker does not support batched scheduling"),
         }
     }
 }
@@ -139,7 +139,7 @@ pub struct WorkerGeneration {
 }
 
 #[async_trait]
-pub trait WorkerBackend: Send + Sync {
+pub trait Worker: Send + Sync {
     fn capabilities(&self) -> WorkerCapabilities;
     fn status(&self) -> WorkerStatus;
     fn status_receiver(&self) -> watch::Receiver<WorkerStatus>;
@@ -149,7 +149,7 @@ pub trait WorkerBackend: Send + Sync {
 }
 
 #[async_trait]
-pub trait StatefulWorkerBackend: WorkerBackend {
+pub trait StatefulWorker: Worker {
     async fn prefill(
         &self,
         command_id: u64,

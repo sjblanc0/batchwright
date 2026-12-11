@@ -4,15 +4,16 @@ use std::time::Duration;
 use async_trait::async_trait;
 use batchwright::config::SchedulerMode;
 use batchwright::worker::{
-    CancelOutcome, WorkerBackend, WorkerCapabilities, WorkerError, WorkerRequest, WorkerStatus,
+    CancelOutcome, Worker, WorkerCapabilities, WorkerError, WorkerGeneration, WorkerRequest,
+    WorkerStatus,
 };
 use tokio::sync::watch;
 
-struct RestrictedBackend {
+struct RestrictedWorker {
     status: watch::Receiver<WorkerStatus>,
 }
 
-impl RestrictedBackend {
+impl RestrictedWorker {
     fn new() -> Self {
         let (_tx, rx) = watch::channel(WorkerStatus::default());
         Self { status: rx }
@@ -20,7 +21,7 @@ impl RestrictedBackend {
 }
 
 #[async_trait]
-impl WorkerBackend for RestrictedBackend {
+impl Worker for RestrictedWorker {
     fn capabilities(&self) -> WorkerCapabilities {
         WorkerCapabilities {
             stateful: false,
@@ -43,10 +44,7 @@ impl WorkerBackend for RestrictedBackend {
         self.status.clone()
     }
 
-    async fn generate(
-        &self,
-        _request: WorkerRequest,
-    ) -> Result<batchwright::worker_backend::WorkerGeneration, WorkerError> {
+    async fn generate(&self, _request: WorkerRequest) -> Result<WorkerGeneration, WorkerError> {
         Err(WorkerError::NotReady)
     }
 
@@ -58,15 +56,15 @@ impl WorkerBackend for RestrictedBackend {
 }
 
 #[test]
-fn restricted_backend_rejects_batched_scheduling() {
-    let backend: Arc<dyn WorkerBackend> = Arc::new(RestrictedBackend::new());
+fn restricted_worker_rejects_batched_scheduling() {
+    let worker: Arc<dyn Worker> = Arc::new(RestrictedWorker::new());
     assert_eq!(
-        backend
+        worker
             .capabilities()
             .validate_scheduler(SchedulerMode::Serial),
         Ok(())
     );
-    assert!(backend
+    assert!(worker
         .capabilities()
         .validate_scheduler(SchedulerMode::Batched)
         .is_err());

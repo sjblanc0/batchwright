@@ -14,7 +14,7 @@ rust_library(
         "rpc.rs",
         "scheduler.rs",
         "transport.rs",
-        "worker_backend.rs",
+        "worker_contract.rs",
         "worker_self_hosted.rs",
         "router.rs",
         "registry.rs",

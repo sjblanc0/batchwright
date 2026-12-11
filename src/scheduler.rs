@@ -8,8 +8,9 @@ use tokio::sync::watch;
 
 use crate::admission::{Job, JobEvent};
 use crate::registry::ModelRuntime;
-use crate::worker::{GenerationParams, WorkerEvent, WorkerEventStream, WorkerStatus};
-use crate::worker_backend::WorkerRequest;
+use crate::worker::{
+    GenerationParams, WorkerEvent, WorkerEventStream, WorkerRequest, WorkerStatus,
+};
 
 pub fn spawn(model: Arc<ModelRuntime>, shutdown_rx: watch::Receiver<bool>) {
     tokio::spawn(run_scheduler(model, shutdown_rx));

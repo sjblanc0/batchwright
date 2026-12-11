@@ -1,4 +1,4 @@
-//! Self-hosted worker backend over stdio or a private TCP connection.
+//! Self-hosted Worker over stdio or a private TCP connection.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -10,9 +10,7 @@ use crate::worker::{
     GenerationParams, WorkerError, WorkerEventStream, WorkerGeneration, WorkerHandle,
     WorkerRequest, WorkerSpec, WorkerStatus,
 };
-use crate::worker_backend::{
-    CancelOutcome, StatefulWorkerBackend, WorkerBackend, WorkerCapabilities,
-};
+use crate::worker_contract::{CancelOutcome, StatefulWorker, Worker, WorkerCapabilities};
 
 pub struct SelfHostedWorker {
     handle: WorkerHandle,
@@ -69,7 +67,7 @@ fn hosted_capabilities(transport: &'static str) -> WorkerCapabilities {
 }
 
 #[async_trait]
-impl WorkerBackend for SelfHostedWorker {
+impl Worker for SelfHostedWorker {
     fn capabilities(&self) -> WorkerCapabilities {
         self.capabilities
     }
@@ -101,7 +99,7 @@ impl WorkerBackend for SelfHostedWorker {
 }
 
 #[async_trait]
-impl StatefulWorkerBackend for SelfHostedWorker {
+impl StatefulWorker for SelfHostedWorker {
     async fn prefill(
         &self,
         command_id: u64,

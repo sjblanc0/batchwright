@@ -48,8 +48,8 @@ rust_test(
 )
 
 rust_test(
-    name = "worker_backend_test",
-    srcs = ["worker_backend.rs"],
+    name = "worker_contract_test",
+    srcs = ["worker_contract.rs"],
     edition = "2021",
     proc_macro_deps = [
         "@crates//:async-trait",

@@ -17,10 +17,9 @@ use crate::batchwright_capnp as schema;
 use crate::config::TlsClientConfig;
 use crate::rpc;
 use crate::transport::{self, FrameTransport};
-pub use crate::worker_backend::{
-    CancelOutcome, GenerationParams, ReadyMetadata, StatefulWorkerBackend, WorkerBackend,
-    WorkerCapabilities, WorkerError, WorkerEvent, WorkerEventStream, WorkerGeneration,
-    WorkerRequest, WorkerStatus,
+pub use crate::worker_contract::{
+    CancelOutcome, GenerationParams, ReadyMetadata, StatefulWorker, Worker, WorkerCapabilities,
+    WorkerError, WorkerEvent, WorkerEventStream, WorkerGeneration, WorkerRequest, WorkerStatus,
 };
 
 const COMMAND_BUFFER: usize = 64;
