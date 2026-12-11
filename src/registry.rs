@@ -13,7 +13,7 @@ use crate::router::{PublicModel, RoutableModel, Router};
 use crate::scheduler;
 use crate::worker::{RemoteWorkerSpec, WorkerSpec, WorkerStatus};
 use crate::worker_contract::{StatefulWorker, Worker};
-use crate::worker_self_hosted::SelfHostedWorker;
+use crate::worker_native::BatchwrightWorker;
 
 pub struct ModelRuntime {
     pub config: ModelConfig,
@@ -97,7 +97,7 @@ impl ModelRegistry {
             ));
             let runtime = match model.scheduler.mode {
                 SchedulerMode::Serial => {
-                    let worker = SelfHostedWorker::spawn(spec).await;
+                    let worker = BatchwrightWorker::spawn(spec).await;
                     let capabilities = worker.capabilities();
                     capabilities
                         .validate_scheduler(model.scheduler.mode)
@@ -115,7 +115,7 @@ impl ModelRegistry {
                     runtime
                 }
                 SchedulerMode::Batched => {
-                    let worker = SelfHostedWorker::spawn_batched(spec).await;
+                    let worker = BatchwrightWorker::spawn_batched(spec).await;
                     let capabilities = worker.capabilities();
                     capabilities
                         .validate_scheduler(model.scheduler.mode)

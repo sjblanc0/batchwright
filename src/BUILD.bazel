@@ -15,7 +15,7 @@ rust_library(
         "scheduler.rs",
         "transport.rs",
         "worker_contract.rs",
-        "worker_self_hosted.rs",
+        "worker_native.rs",
         "router.rs",
         "registry.rs",
         "worker.rs",

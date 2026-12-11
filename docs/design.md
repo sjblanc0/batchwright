@@ -103,7 +103,7 @@ server:
 
 workers:
   local-worker:
-    type: hosted
+    type: native
     command:
       - .venv/bin/python
       - -m
@@ -114,7 +114,7 @@ workers:
     max_rpc_frame_bytes: 1048576
 
   remote-worker:
-    type: hosted
+    type: native
     endpoint: tcp://worker.internal:7000
     connect_timeout_ms: 5000
     request_timeout_ms: 30000
@@ -160,8 +160,8 @@ models:
 Validation rules:
 
 - The file must be valid YAML with a bounded input size. Reject duplicate mapping keys, unknown fields, and invalid types.
-- `workers` is a non-empty map. `type` is `hosted` or `aws-lambda`; Phase 4 accepts only `hosted`.
-- A hosted profile has exactly one of `command` for local stdio or `endpoint` for a private remote worker. The command is executed directly, never through a shell.
+- `workers` is a non-empty map. `type` is `native` or `aws-lambda`; Phase 4 accepts only `native`.
+- A native profile has exactly one of `command` for local stdio or `endpoint` for a private remote worker. The command is executed directly, never through a shell.
 - Non-loopback endpoints require TLS and an authentication-token environment variable. Plaintext TCP is limited to loopback tests.
 - `models` is non-empty and every ID is unique. Every model references one worker profile, and every profile is referenced exactly once.
 - IDs match `[a-z0-9][a-z0-9._-]{0,63}` so they are safe for logs and bounded metric labels.

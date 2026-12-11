@@ -24,4 +24,4 @@ pub mod scheduler;
 pub mod transport;
 pub mod worker;
 pub mod worker_contract;
-pub mod worker_self_hosted;
+pub mod worker_native;

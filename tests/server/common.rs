@@ -75,12 +75,12 @@ impl TestServer {
             },
             "workers": {
                 "alpha-worker": {
-                    "type": "hosted",
+                    "type": "native",
                     "command": command.clone(),
                     "max_rpc_frame_bytes": 1048576,
                 },
                 "beta-worker": {
-                    "type": "hosted",
+                    "type": "native",
                     "command": command,
                     "max_rpc_frame_bytes": 1048576,
                 },

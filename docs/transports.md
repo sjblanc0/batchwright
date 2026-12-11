@@ -1,13 +1,13 @@
 # Worker transports
 
-A worker profile is either `hosted` or `aws-lambda`. Phase 4 implements `hosted` over local stdio and private TCP/TLS. `aws-lambda` is Phase 5.
+A worker profile is either `native` or `aws-lambda`. Phase 4 implements `native` over local stdio and private TCP/TLS. `aws-lambda` is Phase 5.
 
 ## Local stdio
 
 ```yaml
 workers:
   local:
-    type: hosted
+    type: native
     command: ["python3", "-m", "batchwright_worker", "serve", "--config", "workers/model.yaml"]
 ```
 
@@ -18,7 +18,7 @@ The control plane launches the command directly. Frames use a 4-byte big-endian 
 ```yaml
 workers:
   remote:
-    type: hosted
+    type: native
     endpoint: tcp://worker.internal:7000
     connect_timeout_ms: 5000
     request_timeout_ms: 30000

@@ -4,7 +4,7 @@ server:
 
 workers:
   tiny-alpha-worker:
-    type: hosted
+    type: native
     command:
       - python3
       - -m
@@ -14,7 +14,7 @@ workers:
       - examples/workers/tiny-alpha.yaml
 
   tiny-beta-worker:
-    type: hosted
+    type: native
     command:
       - python3
       - -m

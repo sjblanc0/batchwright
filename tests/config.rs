@@ -10,7 +10,7 @@ server:
   shutdown_grace_ms: 1000
 workers:
   worker:
-    type: hosted
+    type: native
     command: ["/bin/true"]
     max_rpc_frame_bytes: 1048576
 models:
@@ -79,8 +79,8 @@ fn duplicate_model_ids_are_rejected() {
     let (dir, path) = fixture();
     let yaml = valid_yaml()
         .replace(
-            "  worker:\n    type: hosted\n    command: [\"/bin/true\"]\n    max_rpc_frame_bytes: 1048576\n",
-            "  worker:\n    type: hosted\n    command: [\"/bin/true\"]\n    max_rpc_frame_bytes: 1048576\n  second:\n    type: hosted\n    command: [\"/bin/true\"]\n",
+            "  worker:\n    type: native\n    command: [\"/bin/true\"]\n    max_rpc_frame_bytes: 1048576\n",
+            "  worker:\n    type: native\n    command: [\"/bin/true\"]\n    max_rpc_frame_bytes: 1048576\n  second:\n    type: native\n    command: [\"/bin/true\"]\n",
         )
         .replace(
             "    max_request_output_tokens: 16\n",
@@ -111,7 +111,7 @@ fn unused_worker_profile_is_rejected() {
     let (dir, path) = fixture();
     let yaml = valid_yaml().replace(
         "    max_rpc_frame_bytes: 1048576\n",
-        "    max_rpc_frame_bytes: 1048576\n  unused:\n    type: hosted\n    command: [\"/bin/true\"]\n",
+        "    max_rpc_frame_bytes: 1048576\n  unused:\n    type: native\n    command: [\"/bin/true\"]\n",
     );
     fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
     assert!(Config::load(&path).is_err());
@@ -129,7 +129,7 @@ fn one_worker_profile_per_model_is_enforced() {
 }
 
 #[test]
-fn hosted_requires_command_or_endpoint() {
+fn native_requires_command_or_endpoint() {
     let (dir, path) = fixture();
     let yaml = valid_yaml().replace("    command: [\"/bin/true\"]\n", "");
     fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
@@ -137,7 +137,7 @@ fn hosted_requires_command_or_endpoint() {
 }
 
 #[test]
-fn hosted_rejects_both_command_and_endpoint() {
+fn native_rejects_both_command_and_endpoint() {
     let (dir, path) = fixture();
     let yaml = valid_yaml().replace(
         "    command: [\"/bin/true\"]\n",
@@ -173,7 +173,7 @@ fn https_endpoint_is_not_phase_four() {
 fn aws_lambda_type_is_rejected_until_phase_five() {
     let (dir, path) = fixture();
     let yaml = valid_yaml()
-        .replace("    type: hosted\n    command: [\"/bin/true\"]\n", "    type: aws-lambda\n")
+        .replace("    type: native\n    command: [\"/bin/true\"]\n", "    type: aws-lambda\n")
         .replace(
             "    max_rpc_frame_bytes: 1048576\n",
             "    function_arn: arn:aws:lambda:us-east-1:123456789012:function:test\n    region: us-east-1\n    qualifier: live\n    invocation_timeout_ms: 30000\n    max_concurrency: 4\n    payload_limit_bytes: 262144\n",
@@ -183,7 +183,7 @@ fn aws_lambda_type_is_rejected_until_phase_five() {
 }
 
 #[test]
-fn loopback_hosted_endpoint_is_accepted() {
+fn loopback_native_endpoint_is_accepted() {
     let (dir, path) = fixture();
     let yaml = valid_yaml().replace(
         "    command: [\"/bin/true\"]\n",

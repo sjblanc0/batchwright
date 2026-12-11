@@ -125,7 +125,7 @@ impl ServerConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum WorkerType {
-    Hosted,
+    Native,
     AwsLambda,
 }
 
@@ -169,7 +169,7 @@ impl WorkerProfileConfig {
         }
 
         match self.kind {
-            WorkerType::Hosted => {
+            WorkerType::Native => {
                 if self.function_arn.is_some()
                     || self.region.is_some()
                     || self.qualifier.is_some()
@@ -178,7 +178,7 @@ impl WorkerProfileConfig {
                     || self.payload_limit_bytes.is_some()
                 {
                     return Err(validation(format!(
-                        "worker {name} is hosted and must not contain aws-lambda fields"
+                        "worker {name} is native and must not contain aws-lambda fields"
                     )));
                 }
                 match (&self.command, &self.endpoint) {
@@ -190,7 +190,7 @@ impl WorkerProfileConfig {
                         }
                         if self.tls.is_some() || self.auth_token_env.is_some() {
                             return Err(validation(format!(
-                                "worker {name} stdio command must not contain TLS or auth-token settings"
+                                "worker {name} native stdio command must not contain TLS or auth-token settings"
                             )));
                         }
                     }
@@ -238,7 +238,7 @@ impl WorkerProfileConfig {
                     || self.auth_token_env.is_some()
                 {
                     return Err(validation(format!(
-                        "worker {name} is aws-lambda and must not contain hosted fields"
+                        "worker {name} is aws-lambda and must not contain native fields"
                     )));
                 }
                 return Err(validation(format!(

@@ -4,7 +4,7 @@ server:
 
 workers:
   tiny-alpha-worker:
-    type: hosted
+    type: native
     command:
       - python3
       - -m
@@ -15,7 +15,7 @@ workers:
     max_rpc_frame_bytes: 1048576
 
   tiny-beta-worker:
-    type: hosted
+    type: native
     command:
       - python3
       - -m

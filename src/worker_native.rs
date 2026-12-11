@@ -1,4 +1,4 @@
-//! Self-hosted Worker over stdio or a private TCP connection.
+//! Native BatchwrightWorker over stdio or a private TCP connection.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -12,13 +12,13 @@ use crate::worker::{
 };
 use crate::worker_contract::{CancelOutcome, StatefulWorker, Worker, WorkerCapabilities};
 
-pub struct SelfHostedWorker {
+pub struct BatchwrightWorker {
     handle: WorkerHandle,
     capabilities: WorkerCapabilities,
     events: Option<WorkerEventStream>,
 }
 
-impl SelfHostedWorker {
+impl BatchwrightWorker {
     pub async fn spawn(spec: WorkerSpec) -> Arc<Self> {
         let transport = if spec.command.is_some() {
             "stdio"
@@ -28,7 +28,7 @@ impl SelfHostedWorker {
         let handle = WorkerHandle::spawn(spec).await;
         Arc::new(Self {
             handle,
-            capabilities: hosted_capabilities(transport),
+            capabilities: native_capabilities(transport),
             events: None,
         })
     }
@@ -42,7 +42,7 @@ impl SelfHostedWorker {
         let (handle, events) = WorkerHandle::spawn_batched(spec).await;
         Arc::new(Self {
             handle,
-            capabilities: hosted_capabilities(transport),
+            capabilities: native_capabilities(transport),
             events: Some(WorkerEventStream::new(events)),
         })
     }
@@ -52,7 +52,7 @@ impl SelfHostedWorker {
     }
 }
 
-fn hosted_capabilities(transport: &'static str) -> WorkerCapabilities {
+fn native_capabilities(transport: &'static str) -> WorkerCapabilities {
     WorkerCapabilities {
         stateful: true,
         cross_request_kv: true,
@@ -61,13 +61,13 @@ fn hosted_capabilities(transport: &'static str) -> WorkerCapabilities {
         cancellation: true,
         max_concurrent_requests: 1,
         max_request_duration: Duration::from_secs(3_600),
-        backend_name: "hosted",
+        backend_name: "native",
         transport,
     }
 }
 
 #[async_trait]
-impl Worker for SelfHostedWorker {
+impl Worker for BatchwrightWorker {
     fn capabilities(&self) -> WorkerCapabilities {
         self.capabilities
     }
@@ -99,7 +99,7 @@ impl Worker for SelfHostedWorker {
 }
 
 #[async_trait]
-impl StatefulWorker for SelfHostedWorker {
+impl StatefulWorker for BatchwrightWorker {
     async fn prefill(
         &self,
         command_id: u64,
@@ -121,6 +121,6 @@ impl StatefulWorker for SelfHostedWorker {
     fn events(&self) -> WorkerEventStream {
         self.events
             .clone()
-            .expect("batched self-hosted worker has an event stream")
+            .expect("batched native worker has an event stream")
     }
 }

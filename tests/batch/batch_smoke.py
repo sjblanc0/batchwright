@@ -244,7 +244,7 @@ def main() -> None:
         },
         "workers": {
             f"{worker_id}-worker": {
-                "type": "hosted",
+                "type": "native",
                 "command": [str(worker_path), "serve", "--config", str(worker_config)],
                 "max_rpc_frame_bytes": 1_048_576,
             }
