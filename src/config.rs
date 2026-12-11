@@ -1,8 +1,8 @@
 //! YAML configuration parsing and validation.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -31,7 +31,7 @@ pub enum ConfigError {
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub server: ServerConfig,
-    pub worker: WorkerConfig,
+    pub workers: BTreeMap<String, WorkerProfileConfig>,
     pub models: Vec<ModelConfig>,
 }
 
@@ -49,24 +49,53 @@ impl Config {
         let bytes = fs::read(path)?;
         let text = String::from_utf8(bytes).map_err(|_| ConfigError::InvalidUtf8)?;
         let mut config: Config = serde_yaml_ng::from_str(&text)?;
-        let base = path.parent().unwrap_or_else(|| Path::new("."));
-        config.validate(base)?;
+        config.validate()?;
         Ok(config)
     }
 
-    fn validate(&mut self, base: &Path) -> Result<(), ConfigError> {
+    fn validate(&mut self) -> Result<(), ConfigError> {
         self.server.validate()?;
-        self.worker.validate()?;
+
+        if self.workers.is_empty() {
+            return Err(validation("workers must contain at least one profile"));
+        }
+        for (name, profile) in &self.workers {
+            if !valid_profile_name(name) {
+                return Err(validation(format!("invalid worker profile name: {name}")));
+            }
+            profile.validate(name)?;
+        }
 
         if self.models.is_empty() {
             return Err(validation("models must contain at least one entry"));
         }
 
-        let mut seen = HashSet::new();
+        let mut seen_ids = HashSet::new();
+        let mut used_profiles = HashSet::new();
         for model in &mut self.models {
-            model.validate(base)?;
-            if !seen.insert(model.id.clone()) {
+            model.validate()?;
+            if !seen_ids.insert(model.id.clone()) {
                 return Err(validation(format!("duplicate model id: {}", model.id)));
+            }
+            if !self.workers.contains_key(&model.worker) {
+                return Err(validation(format!(
+                    "model {} references unknown worker profile {}",
+                    model.id, model.worker
+                )));
+            }
+            if !used_profiles.insert(model.worker.clone()) {
+                return Err(validation(format!(
+                    "worker profile {} is referenced by more than one model; define one profile per worker",
+                    model.worker
+                )));
+            }
+        }
+
+        for name in self.workers.keys() {
+            if !used_profiles.contains(name) {
+                return Err(validation(format!(
+                    "worker profile {name} is not referenced by any model"
+                )));
             }
         }
 
@@ -93,24 +122,129 @@ impl ServerConfig {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct WorkerConfig {
-    pub command: Vec<String>,
-    pub max_rpc_frame_bytes: usize,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WorkerType {
+    Hosted,
+    AwsLambda,
 }
 
-impl WorkerConfig {
-    fn validate(&self) -> Result<(), ConfigError> {
-        if self.command.is_empty() || self.command[0].is_empty() {
-            return Err(validation(
-                "worker.command must be a non-empty argument vector",
-            ));
-        }
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkerProfileConfig {
+    #[serde(rename = "type")]
+    pub kind: WorkerType,
+    pub command: Option<Vec<String>>,
+    pub endpoint: Option<String>,
+    #[serde(default = "default_connect_timeout_ms")]
+    pub connect_timeout_ms: u64,
+    #[serde(default = "default_request_timeout_ms")]
+    pub request_timeout_ms: u64,
+    pub tls: Option<TlsClientConfig>,
+    pub auth_token_env: Option<String>,
+    #[serde(default = "default_max_rpc_frame_bytes")]
+    pub max_rpc_frame_bytes: usize,
+
+    // Reserved for the Phase 5 aws-lambda backend. Config accepts the fields so
+    // the public YAML shape is stable, but Phase 4 rejects the type.
+    pub function_arn: Option<String>,
+    pub region: Option<String>,
+    pub qualifier: Option<String>,
+    pub invocation_timeout_ms: Option<u64>,
+    pub max_concurrency: Option<u32>,
+    pub payload_limit_bytes: Option<u64>,
+}
+
+impl WorkerProfileConfig {
+    fn validate(&self, name: &str) -> Result<(), ConfigError> {
         if self.max_rpc_frame_bytes == 0 || self.max_rpc_frame_bytes > MAX_RPC_FRAME_BYTES {
             return Err(validation(format!(
-                "worker.max_rpc_frame_bytes must be between 1 and {MAX_RPC_FRAME_BYTES}"
+                "worker {name} max_rpc_frame_bytes must be between 1 and {MAX_RPC_FRAME_BYTES}"
             )));
+        }
+        if self.connect_timeout_ms == 0 || self.request_timeout_ms == 0 {
+            return Err(validation(format!(
+                "worker {name} connect_timeout_ms and request_timeout_ms must be positive"
+            )));
+        }
+
+        match self.kind {
+            WorkerType::Hosted => {
+                if self.function_arn.is_some()
+                    || self.region.is_some()
+                    || self.qualifier.is_some()
+                    || self.invocation_timeout_ms.is_some()
+                    || self.max_concurrency.is_some()
+                    || self.payload_limit_bytes.is_some()
+                {
+                    return Err(validation(format!(
+                        "worker {name} is hosted and must not contain aws-lambda fields"
+                    )));
+                }
+                match (&self.command, &self.endpoint) {
+                    (Some(command), None) => {
+                        if command.is_empty() || command[0].is_empty() {
+                            return Err(validation(format!(
+                                "worker {name} command must be a non-empty argument vector"
+                            )));
+                        }
+                        if self.tls.is_some() || self.auth_token_env.is_some() {
+                            return Err(validation(format!(
+                                "worker {name} stdio command must not contain TLS or auth-token settings"
+                            )));
+                        }
+                    }
+                    (None, Some(endpoint)) => {
+                        let endpoint = parse_endpoint(name, endpoint)?;
+                        if !is_loopback_host(&endpoint.host) {
+                            if self.tls.is_none() {
+                                return Err(validation(format!(
+                                    "worker {name} non-loopback endpoint requires TLS"
+                                )));
+                            }
+                            if self.auth_token_env.is_none() {
+                                return Err(validation(format!(
+                                    "worker {name} non-loopback endpoint requires auth_token_env"
+                                )));
+                            }
+                        }
+                        if let Some(tls) = &self.tls {
+                            tls.validate(name)?;
+                        }
+                        if let Some(env) = &self.auth_token_env {
+                            if env.is_empty() {
+                                return Err(validation(format!(
+                                    "worker {name} auth_token_env must not be empty"
+                                )));
+                            }
+                        }
+                    }
+                    (Some(_), Some(_)) => {
+                        return Err(validation(format!(
+                            "worker {name} must set exactly one of command or endpoint"
+                        )));
+                    }
+                    (None, None) => {
+                        return Err(validation(format!(
+                            "worker {name} must set command for stdio or endpoint for remote"
+                        )));
+                    }
+                }
+            }
+            WorkerType::AwsLambda => {
+                if self.command.is_some()
+                    || self.endpoint.is_some()
+                    || self.tls.is_some()
+                    || self.auth_token_env.is_some()
+                {
+                    return Err(validation(format!(
+                        "worker {name} is aws-lambda and must not contain hosted fields"
+                    )));
+                }
+                return Err(validation(format!(
+                    "worker {name} type aws-lambda is not implemented until Phase 5"
+                )));
+            }
         }
         Ok(())
     }
@@ -118,11 +252,122 @@ impl WorkerConfig {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct TlsClientConfig {
+    pub ca_path: PathBuf,
+    pub cert_path: Option<PathBuf>,
+    pub key_path: Option<PathBuf>,
+    pub server_name: Option<String>,
+}
+
+impl TlsClientConfig {
+    fn validate(&self, name: &str) -> Result<(), ConfigError> {
+        if self.ca_path.as_os_str().is_empty() {
+            return Err(validation(format!(
+                "worker {name} tls.ca_path must not be empty"
+            )));
+        }
+        match (&self.cert_path, &self.key_path) {
+            (Some(cert), Some(key))
+                if !cert.as_os_str().is_empty() && !key.as_os_str().is_empty() => {}
+            (None, None) => {}
+            _ => {
+                return Err(validation(format!(
+                    "worker {name} tls.cert_path and tls.key_path must be set together"
+                )));
+            }
+        }
+        if let Some(server_name) = &self.server_name {
+            if server_name.is_empty() {
+                return Err(validation(format!(
+                    "worker {name} tls.server_name must not be empty"
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EndpointConfig {
+    pub host: String,
+    pub port: u16,
+}
+
+impl WorkerProfileConfig {
+    pub fn endpoint_config(&self) -> Option<EndpointConfig> {
+        let endpoint = self.endpoint.as_deref()?;
+        parse_endpoint("worker", endpoint).ok()
+    }
+
+    pub fn auth_token_from_env(&self) -> Option<String> {
+        self.auth_token_env
+            .as_ref()
+            .and_then(|name| std::env::var(name).ok())
+            .filter(|token| !token.is_empty())
+    }
+}
+
+fn parse_endpoint(name: &str, endpoint: &str) -> Result<EndpointConfig, ConfigError> {
+    let Some(rest) = endpoint.strip_prefix("tcp://") else {
+        if endpoint.starts_with("https://") {
+            return Err(validation(format!(
+                "worker {name} https endpoints are not supported until Phase 5"
+            )));
+        }
+        return Err(validation(format!(
+            "worker {name} endpoint must use tcp://: {endpoint}"
+        )));
+    };
+    if rest.is_empty()
+        || rest.contains('/')
+        || rest.contains('?')
+        || rest.contains('#')
+        || rest.contains('@')
+    {
+        return Err(validation(format!(
+            "worker {name} has an invalid endpoint: {endpoint}"
+        )));
+    }
+    let Some((host, port)) = rest.rsplit_once(':') else {
+        return Err(validation(format!(
+            "worker {name} endpoint is missing a port: {endpoint}"
+        )));
+    };
+    if host.is_empty() || port.is_empty() {
+        return Err(validation(format!(
+            "worker {name} has an invalid endpoint: {endpoint}"
+        )));
+    }
+    let port = port.parse::<u16>().map_err(|_| {
+        validation(format!(
+            "worker {name} endpoint has an invalid port: {endpoint}"
+        ))
+    })?;
+    if port == 0 {
+        return Err(validation(format!(
+            "worker {name} endpoint port must be positive"
+        )));
+    }
+    Ok(EndpointConfig {
+        host: host.to_owned(),
+        port,
+    })
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    if host == "localhost" {
+        return true;
+    }
+    host.parse::<IpAddr>()
+        .map(|address| address.is_loopback())
+        .unwrap_or(false)
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ModelConfig {
     pub id: String,
-    pub path: PathBuf,
-    pub device: String,
-    pub dtype: String,
+    pub worker: String,
     pub max_model_len: u32,
     pub startup_timeout_ms: u64,
     pub admission: AdmissionConfig,
@@ -130,7 +375,7 @@ pub struct ModelConfig {
 }
 
 impl ModelConfig {
-    fn validate(&mut self, base: &Path) -> Result<(), ConfigError> {
+    fn validate(&mut self) -> Result<(), ConfigError> {
         if !valid_model_id(&self.id) {
             return Err(validation(format!("invalid model id: {}", self.id)));
         }
@@ -146,40 +391,6 @@ impl ModelConfig {
                 self.id
             )));
         }
-        if !valid_device(&self.device) {
-            return Err(validation(format!(
-                "model {} has an invalid device: {}",
-                self.id, self.device
-            )));
-        }
-        if !matches!(self.dtype.as_str(), "float32" | "float16" | "bfloat16") {
-            return Err(validation(format!(
-                "model {} has an invalid dtype: {}",
-                self.id, self.dtype
-            )));
-        }
-
-        let candidate = if self.path.is_absolute() {
-            self.path.clone()
-        } else {
-            base.join(&self.path)
-        };
-        let canonical = fs::canonicalize(&candidate).map_err(|_| {
-            validation(format!(
-                "model {} path does not exist: {}",
-                self.id,
-                candidate.display()
-            ))
-        })?;
-        if !canonical.is_dir() {
-            return Err(validation(format!(
-                "model {} path is not a directory: {}",
-                self.id,
-                canonical.display()
-            )));
-        }
-        self.path = canonical;
-
         self.admission.validate(&self.id)?;
         self.scheduler.validate(&self.id, self.max_model_len)?;
         Ok(())
@@ -288,17 +499,24 @@ fn valid_model_id(id: &str) -> bool {
     })
 }
 
-fn valid_device(device: &str) -> bool {
-    if device == "cpu" {
-        return true;
-    }
-    let Some(rest) = device.strip_prefix("cuda") else {
-        return false;
-    };
-    rest.is_empty()
-        || rest
-            .strip_prefix(':')
-            .is_some_and(|index| !index.is_empty() && index.chars().all(|c| c.is_ascii_digit()))
+fn valid_profile_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+}
+
+fn default_connect_timeout_ms() -> u64 {
+    5_000
+}
+
+fn default_request_timeout_ms() -> u64 {
+    30_000
+}
+
+fn default_max_rpc_frame_bytes() -> usize {
+    MAX_RPC_FRAME_BYTES
 }
 
 fn validation(message: impl Into<String>) -> ConfigError {
@@ -320,11 +538,21 @@ mod tests {
     }
 
     #[test]
-    fn device_forms() {
-        assert!(valid_device("cpu"));
-        assert!(valid_device("cuda"));
-        assert!(valid_device("cuda:0"));
-        assert!(!valid_device("cuda:"));
-        assert!(!valid_device("gpu"));
+    fn endpoint_forms() {
+        let endpoint = parse_endpoint("worker", "tcp://127.0.0.1:7000").unwrap();
+        assert_eq!(endpoint.host, "127.0.0.1");
+        assert_eq!(endpoint.port, 7000);
+        assert!(parse_endpoint("worker", "tcp://127.0.0.1").is_err());
+        assert!(parse_endpoint("worker", "tcp://127.0.0.1:0").is_err());
+        assert!(parse_endpoint("worker", "http://127.0.0.1:7000").is_err());
+        assert!(parse_endpoint("worker", "tcp://127.0.0.1:7000/path").is_err());
+    }
+
+    #[test]
+    fn loopback_detection() {
+        assert!(is_loopback_host("127.0.0.1"));
+        assert!(is_loopback_host("::1"));
+        assert!(is_loopback_host("localhost"));
+        assert!(!is_loopback_host("worker.internal"));
     }
 }

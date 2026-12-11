@@ -8,14 +8,14 @@ fn valid_yaml() -> String {
 server:
   listen: 127.0.0.1:0
   shutdown_grace_ms: 1000
-worker:
-  command: ["/bin/true"]
-  max_rpc_frame_bytes: 1048576
+workers:
+  worker:
+    type: hosted
+    command: ["/bin/true"]
+    max_rpc_frame_bytes: 1048576
 models:
   - id: alpha
-    path: models/alpha
-    device: cpu
-    dtype: float32
+    worker: worker
     max_model_len: 128
     startup_timeout_ms: 1000
     admission:
@@ -34,21 +34,18 @@ models:
 
 fn fixture() -> (TempDir, std::path::PathBuf) {
     let dir = tempfile::tempdir().unwrap();
-    fs::create_dir_all(dir.path().join("models/alpha")).unwrap();
     let path = dir.path().join("batchwright.yaml");
     fs::write(&path, valid_yaml()).unwrap();
     (dir, path)
 }
 
 #[test]
-fn valid_config_loads_and_resolves_relative_paths() {
-    let (dir, path) = fixture();
+fn valid_config_loads() {
+    let (_dir, path) = fixture();
     let config = Config::load(&path).unwrap();
     assert_eq!(config.models.len(), 1);
-    assert_eq!(
-        config.models[0].path,
-        fs::canonicalize(dir.path().join("models/alpha")).unwrap()
-    );
+    assert_eq!(config.models[0].worker, "worker");
+    assert_eq!(config.workers.len(), 1);
     assert_eq!(config.server.listen, "127.0.0.1:0");
 }
 
@@ -56,8 +53,8 @@ fn valid_config_loads_and_resolves_relative_paths() {
 fn unknown_fields_are_rejected() {
     let (dir, path) = fixture();
     let yaml = valid_yaml().replace(
-        "    dtype: float32\n",
-        "    dtype: float32\n    surprise: true\n",
+        "    max_model_len: 128\n",
+        "    max_model_len: 128\n    surprise: true\n",
     );
     fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
     assert!(matches!(
@@ -80,27 +77,15 @@ fn duplicate_mapping_keys_are_rejected() {
 #[test]
 fn duplicate_model_ids_are_rejected() {
     let (dir, path) = fixture();
-    fs::create_dir_all(dir.path().join("models/beta")).unwrap();
-    let mut yaml = valid_yaml();
-    let extra = r#"
-  - id: alpha
-    path: models/beta
-    device: cpu
-    dtype: float32
-    max_model_len: 128
-    startup_timeout_ms: 1000
-    admission:
-      max_waiting_requests: 2
-      queue_timeout_ms: 1000
-      client_buffer_capacity: 8
-    scheduler:
-      mode: serial
-      max_active_sequences: 1
-      max_prefill_tokens_per_iteration: 32
-      max_decode_tokens_per_iteration: 1
-      max_request_output_tokens: 16
-"#;
-    yaml.push_str(extra);
+    let yaml = valid_yaml()
+        .replace(
+            "  worker:\n    type: hosted\n    command: [\"/bin/true\"]\n    max_rpc_frame_bytes: 1048576\n",
+            "  worker:\n    type: hosted\n    command: [\"/bin/true\"]\n    max_rpc_frame_bytes: 1048576\n  second:\n    type: hosted\n    command: [\"/bin/true\"]\n",
+        )
+        .replace(
+            "    max_request_output_tokens: 16\n",
+            "    max_request_output_tokens: 16\n  - id: alpha\n    worker: second\n    max_model_len: 128\n    startup_timeout_ms: 1000\n    admission:\n      max_waiting_requests: 2\n      queue_timeout_ms: 1000\n      client_buffer_capacity: 8\n    scheduler:\n      mode: serial\n      max_active_sequences: 1\n      max_prefill_tokens_per_iteration: 32\n      max_decode_tokens_per_iteration: 1\n      max_request_output_tokens: 16\n",
+        );
     fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
     assert!(Config::load(&path).is_err());
 }
@@ -114,10 +99,113 @@ fn invalid_model_id_is_rejected() {
 }
 
 #[test]
-fn missing_model_directory_is_rejected() {
-    let (_dir, path) = fixture();
-    fs::remove_dir_all(path.parent().unwrap().join("models/alpha")).unwrap();
+fn unknown_worker_reference_is_rejected() {
+    let (dir, path) = fixture();
+    let yaml = valid_yaml().replace("worker: worker", "worker: missing");
+    fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
     assert!(Config::load(&path).is_err());
+}
+
+#[test]
+fn unused_worker_profile_is_rejected() {
+    let (dir, path) = fixture();
+    let yaml = valid_yaml().replace(
+        "    max_rpc_frame_bytes: 1048576\n",
+        "    max_rpc_frame_bytes: 1048576\n  unused:\n    type: hosted\n    command: [\"/bin/true\"]\n",
+    );
+    fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+    assert!(Config::load(&path).is_err());
+}
+
+#[test]
+fn one_worker_profile_per_model_is_enforced() {
+    let (dir, path) = fixture();
+    let yaml = valid_yaml().replace(
+        "    max_request_output_tokens: 16\n",
+        "    max_request_output_tokens: 16\n  - id: beta\n    worker: worker\n    max_model_len: 128\n    startup_timeout_ms: 1000\n    admission:\n      max_waiting_requests: 2\n      queue_timeout_ms: 1000\n      client_buffer_capacity: 8\n    scheduler:\n      mode: serial\n      max_active_sequences: 1\n      max_prefill_tokens_per_iteration: 32\n      max_decode_tokens_per_iteration: 1\n      max_request_output_tokens: 16\n",
+    );
+    fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+    assert!(Config::load(&path).is_err());
+}
+
+#[test]
+fn hosted_requires_command_or_endpoint() {
+    let (dir, path) = fixture();
+    let yaml = valid_yaml().replace("    command: [\"/bin/true\"]\n", "");
+    fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+    assert!(Config::load(&path).is_err());
+}
+
+#[test]
+fn hosted_rejects_both_command_and_endpoint() {
+    let (dir, path) = fixture();
+    let yaml = valid_yaml().replace(
+        "    command: [\"/bin/true\"]\n",
+        "    command: [\"/bin/true\"]\n    endpoint: tcp://127.0.0.1:7000\n",
+    );
+    fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+    assert!(Config::load(&path).is_err());
+}
+
+#[test]
+fn non_loopback_endpoint_requires_tls_and_auth() {
+    let (dir, path) = fixture();
+    let yaml = valid_yaml().replace(
+        "    command: [\"/bin/true\"]\n",
+        "    endpoint: tcp://worker.internal:7000\n",
+    );
+    fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+    assert!(Config::load(&path).is_err());
+}
+
+#[test]
+fn https_endpoint_is_not_phase_four() {
+    let (dir, path) = fixture();
+    let yaml = valid_yaml().replace(
+        "    command: [\"/bin/true\"]\n",
+        "    endpoint: https://127.0.0.1:7000\n",
+    );
+    fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+    assert!(Config::load(&path).is_err());
+}
+
+#[test]
+fn aws_lambda_type_is_rejected_until_phase_five() {
+    let (dir, path) = fixture();
+    let yaml = valid_yaml()
+        .replace("    type: hosted\n    command: [\"/bin/true\"]\n", "    type: aws-lambda\n")
+        .replace(
+            "    max_rpc_frame_bytes: 1048576\n",
+            "    function_arn: arn:aws:lambda:us-east-1:123456789012:function:test\n    region: us-east-1\n    qualifier: live\n    invocation_timeout_ms: 30000\n    max_concurrency: 4\n    payload_limit_bytes: 262144\n",
+        );
+    fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+    assert!(Config::load(&path).is_err());
+}
+
+#[test]
+fn loopback_hosted_endpoint_is_accepted() {
+    let (dir, path) = fixture();
+    let yaml = valid_yaml().replace(
+        "    command: [\"/bin/true\"]\n",
+        "    endpoint: tcp://127.0.0.1:7000\n",
+    );
+    fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+    let config = Config::load(&path).unwrap();
+    let endpoint = config.workers["worker"].endpoint_config().unwrap();
+    assert_eq!(endpoint.host, "127.0.0.1");
+    assert_eq!(endpoint.port, 7000);
+}
+
+#[test]
+fn non_loopback_endpoint_accepts_tls_and_auth() {
+    let (dir, path) = fixture();
+    let yaml = valid_yaml()
+        .replace(
+            "    command: [\"/bin/true\"]\n",
+            "    endpoint: tcp://worker.internal:7000\n    auth_token_env: WORKER_TOKEN\n    tls:\n      ca_path: /run/secrets/ca.pem\n",
+        );
+    fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+    assert!(Config::load(&path).is_ok());
 }
 
 #[test]

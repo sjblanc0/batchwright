@@ -200,14 +200,35 @@ def read_terminal(
 
 
 def run(worker_bin: str | None = None) -> None:
-    worker_command = (
-        [worker_bin, "serve"]
-        if worker_bin is not None
-        else [sys.executable, "-m", "batchwright_worker", "serve"]
-    )
-
     with tempfile.TemporaryDirectory(prefix="batchwright-worker-smoke-") as directory:
         fixture = build_fixture_model(directory)
+        worker_config = Path(directory) / "worker.yaml"
+        worker_config.write_text(
+            "\n".join(
+                [
+                    "model:",
+                    f"  id: {fixture.model_id}",
+                    f"  path: {fixture.path}",
+                    "  device: cpu",
+                    "  dtype: float32",
+                    f"  max_model_len: {fixture.max_model_len}",
+                    "transport:",
+                    "  kind: stdio",
+                ]
+            )
+        )
+        worker_command = (
+            [worker_bin, "serve", "--config", str(worker_config)]
+            if worker_bin is not None
+            else [
+                sys.executable,
+                "-m",
+                "batchwright_worker",
+                "serve",
+                "--config",
+                str(worker_config),
+            ]
+        )
         process = subprocess.Popen(
             worker_command,
             cwd=ROOT,

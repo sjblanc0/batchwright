@@ -1,0 +1,12 @@
+model:
+  id: tiny-alpha
+  path: models/tiny-alpha
+  device: cpu
+  dtype: float32
+  max_model_len: 1024
+runtime:
+  cache:
+    max_sequences: 4
+    max_tokens: 4096
+transport:
+  kind: stdio

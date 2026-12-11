@@ -1,109 +1,66 @@
 //! Worker process supervision and framed RPC exchange.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use capnp::message::Builder;
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, Command};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::process::{Child, ChildStderr, Command};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::timeout;
 use tracing::{debug, warn};
 
 use crate::batchwright_capnp as schema;
+use crate::config::TlsClientConfig;
 use crate::rpc;
+use crate::transport::{self, FrameTransport};
+pub use crate::worker_backend::{
+    CancelOutcome, GenerationParams, ReadyMetadata, StatefulWorkerBackend, WorkerBackend,
+    WorkerCapabilities, WorkerError, WorkerEvent, WorkerEventStream, WorkerGeneration,
+    WorkerRequest, WorkerStatus,
+};
 
 const COMMAND_BUFFER: usize = 64;
 const MAX_STDERR_LINE_BYTES: usize = 4096;
 
+#[derive(Clone)]
+pub struct RemoteWorkerSpec {
+    pub host: String,
+    pub port: u16,
+    pub connect_timeout: Duration,
+    pub auth_token: Option<String>,
+    pub tls: Option<TlsClientConfig>,
+}
+
+impl std::fmt::Debug for RemoteWorkerSpec {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RemoteWorkerSpec")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("connect_timeout", &self.connect_timeout)
+            .field(
+                "auth_token",
+                &self.auth_token.as_ref().map(|_| "<redacted>"),
+            )
+            .field("tls", &self.tls)
+            .finish()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct WorkerSpec {
-    pub command: Vec<String>,
+    pub command: Option<Vec<String>>,
+    pub endpoint: Option<RemoteWorkerSpec>,
     pub model_id: String,
-    pub model_path: PathBuf,
-    pub device: String,
-    pub dtype: String,
     pub max_model_len: u32,
     pub startup_timeout: Duration,
     pub shutdown_grace: Duration,
     pub max_rpc_frame_bytes: usize,
     pub event_buffer_capacity: usize,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReadyMetadata {
-    pub model_id: String,
-    pub device: String,
-    pub dtype: String,
-    pub max_model_len: u32,
-    pub vocab_size: u32,
-    pub eos_token_id: Option<i32>,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct WorkerStatus {
-    pub ready: bool,
-    pub stopped: bool,
-    pub metadata: Option<ReadyMetadata>,
-    pub error: Option<String>,
-}
-
-#[derive(Debug, Clone)]
-pub struct GenerationParams {
-    pub prompt: String,
-    pub max_tokens: u32,
-    pub temperature: f32,
-    pub top_p: f32,
-    pub seed: Option<i64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WorkerEvent {
-    Token {
-        request_id: u64,
-        sequence_id: u64,
-        token_id: i32,
-        text: String,
-        event_seq: u32,
-    },
-    Finished {
-        request_id: u64,
-        sequence_id: u64,
-        finish_reason: String,
-        prompt_tokens: u32,
-        completion_tokens: u32,
-    },
-    Cancelled {
-        request_id: u64,
-        sequence_id: u64,
-        reason: String,
-        prompt_tokens: u32,
-        completion_tokens: u32,
-    },
-    Error {
-        request_id: u64,
-        sequence_id: u64,
-        code: String,
-        message: String,
-        fatal: bool,
-    },
-    StepDone {
-        request_id: u64,
-    },
-}
-
-#[derive(Debug, thiserror::Error)]
-pub enum WorkerError {
-    #[error("worker is not ready")]
-    NotReady,
-    #[error("worker command channel is closed")]
-    Closed,
-    #[error("failed to encode worker message: {0}")]
-    Encode(#[from] rpc::RpcError),
 }
 
 pub struct GenerationSession {
@@ -153,33 +110,109 @@ impl WorkerHandle {
         let pending = Arc::new(Mutex::new(HashMap::new()));
         let next_request_id = Arc::new(AtomicU64::new(1));
 
-        let command = spec.command[0].clone();
-        let mut command = Command::new(command);
-        command
-            .args(&spec.command[1..])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
-
-        let child = match command.spawn() {
-            Ok(child) => child,
-            Err(error) => {
-                let status = WorkerStatus {
-                    ready: false,
-                    stopped: true,
-                    metadata: None,
-                    error: Some(format!("worker spawn failed: {error}")),
+        let (transport, child, stderr) = match (&spec.command, &spec.endpoint) {
+            (Some(command), None) => {
+                let Some((program, args)) = command.split_first() else {
+                    return failed_handle(
+                        spec,
+                        status_tx,
+                        status_rx,
+                        pending,
+                        shutdown_tx,
+                        next_request_id,
+                        "worker command must be a non-empty argument vector",
+                    );
                 };
-                let _ = status_tx.send(status);
-                return Self {
+                let mut command = Command::new(program);
+                command
+                    .args(args)
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .kill_on_drop(true);
+                let mut child = match command.spawn() {
+                    Ok(child) => child,
+                    Err(error) => {
+                        return failed_handle(
+                            spec,
+                            status_tx,
+                            status_rx,
+                            pending,
+                            shutdown_tx,
+                            next_request_id,
+                            &format!("worker spawn failed: {error}"),
+                        );
+                    }
+                };
+                let Some(stdin) = child.stdin.take() else {
+                    return failed_handle(
+                        spec,
+                        status_tx,
+                        status_rx,
+                        pending,
+                        shutdown_tx,
+                        next_request_id,
+                        "worker stdin unavailable",
+                    );
+                };
+                let Some(stdout) = child.stdout.take() else {
+                    return failed_handle(
+                        spec,
+                        status_tx,
+                        status_rx,
+                        pending,
+                        shutdown_tx,
+                        next_request_id,
+                        "worker stdout unavailable",
+                    );
+                };
+                let stderr = child.stderr.take();
+                (
+                    FrameTransport::new(
+                        Box::new(stdout),
+                        Box::new(stdin),
+                        spec.max_rpc_frame_bytes,
+                    ),
+                    Some(child),
+                    stderr,
+                )
+            }
+            (None, Some(endpoint)) => {
+                let transport = match transport::connect_tcp(
+                    &endpoint.host,
+                    endpoint.port,
+                    endpoint.connect_timeout,
+                    endpoint.auth_token.as_deref(),
+                    endpoint.tls.as_ref(),
+                    spec.max_rpc_frame_bytes,
+                )
+                .await
+                {
+                    Ok(transport) => transport,
+                    Err(error) => {
+                        return failed_handle(
+                            spec,
+                            status_tx,
+                            status_rx,
+                            pending,
+                            shutdown_tx,
+                            next_request_id,
+                            &format!("worker connect failed: {error}"),
+                        );
+                    }
+                };
+                (transport, None, None)
+            }
+            _ => {
+                return failed_handle(
                     spec,
-                    command_tx: None,
-                    pending,
+                    status_tx,
                     status_rx,
+                    pending,
                     shutdown_tx,
                     next_request_id,
-                };
+                    "worker must configure exactly one of command or endpoint",
+                );
             }
         };
 
@@ -195,6 +228,8 @@ impl WorkerHandle {
 
         tokio::spawn(run_worker(
             child,
+            stderr,
+            transport,
             spec,
             command_tx,
             command_rx,
@@ -347,6 +382,19 @@ impl WorkerHandle {
             .map_err(|_| WorkerError::Closed)
     }
 
+    pub async fn cancel_request(&self, request_id: u64) {
+        let Some(command_tx) = self.command_tx.clone() else {
+            return;
+        };
+        if let Ok(frame) = build_cancel_frame(
+            &self.spec.model_id,
+            request_id,
+            self.spec.max_rpc_frame_bytes,
+        ) {
+            let _ = command_tx.send(frame).await;
+        }
+    }
+
     pub async fn cancel_sequence(&self, sequence_id: u64) {
         let Ok(Some(command_tx)) = self.batch_sender() else {
             return;
@@ -369,8 +417,36 @@ impl WorkerHandle {
 }
 
 #[allow(clippy::too_many_arguments)]
+fn failed_handle(
+    spec: WorkerSpec,
+    status_tx: watch::Sender<WorkerStatus>,
+    status_rx: watch::Receiver<WorkerStatus>,
+    pending: Arc<Mutex<HashMap<u64, mpsc::Sender<WorkerEvent>>>>,
+    shutdown_tx: watch::Sender<bool>,
+    next_request_id: Arc<AtomicU64>,
+    error: &str,
+) -> WorkerHandle {
+    let _ = status_tx.send(WorkerStatus {
+        ready: false,
+        stopped: true,
+        metadata: None,
+        error: Some(error.to_owned()),
+    });
+    WorkerHandle {
+        spec,
+        command_tx: None,
+        pending,
+        status_rx,
+        shutdown_tx,
+        next_request_id,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn run_worker(
-    mut child: Child,
+    mut child: Option<Child>,
+    stderr: Option<ChildStderr>,
+    transport: FrameTransport,
     spec: WorkerSpec,
     command_tx: mpsc::Sender<Vec<u8>>,
     command_rx: mpsc::Receiver<Vec<u8>>,
@@ -379,22 +455,13 @@ async fn run_worker(
     mut shutdown_rx: watch::Receiver<bool>,
     batch_tx: Option<mpsc::Sender<WorkerEvent>>,
 ) {
-    let Some(stdin) = child.stdin.take() else {
-        mark_failed(&status_tx, "worker stdin unavailable");
-        return;
-    };
-    let Some(stdout) = child.stdout.take() else {
-        mark_failed(&status_tx, "worker stdout unavailable");
-        return;
-    };
-    let stderr = child.stderr.take();
-
+    let (reader, writer) = transport.into_halves();
     let (ready_tx, mut ready_rx) = oneshot::channel::<Result<ReadyMetadata, String>>();
     let (failure_tx, mut failure_rx) = watch::channel::<Option<String>>(None);
 
-    let writer = tokio::spawn(writer_task(stdin, command_rx, failure_tx.clone()));
+    let writer = tokio::spawn(writer_task(writer, command_rx, failure_tx.clone()));
     let reader = tokio::spawn(reader_task(
-        stdout,
+        reader,
         spec.model_id.clone(),
         spec.max_rpc_frame_bytes,
         pending.clone(),
@@ -409,7 +476,7 @@ async fn run_worker(
         Err(error) => {
             fail_pending(&pending, "worker_unavailable", &error.to_string());
             mark_failed(&status_tx, &error.to_string());
-            child.kill().await.ok();
+            terminate_child(&mut child).await;
             writer.abort();
             reader.abort();
             if let Some(task) = stderr_task.as_ref() {
@@ -425,7 +492,7 @@ async fn run_worker(
             "worker command channel closed",
         );
         mark_failed(&status_tx, "worker command channel closed");
-        child.kill().await.ok();
+        terminate_child(&mut child).await;
         writer.abort();
         reader.abort();
         if let Some(task) = stderr_task.as_ref() {
@@ -436,166 +503,187 @@ async fn run_worker(
 
     let startup_deadline = tokio::time::sleep(spec.startup_timeout);
     tokio::pin!(startup_deadline);
+    let mut ready = None;
+    let mut startup_error = None;
+    let mut shutdown_requested = false;
 
     loop {
         let failure = failure_rx.borrow_and_update().clone();
         if let Some(error) = failure {
-            fail_pending(&pending, "worker_unavailable", &error);
-            mark_failed(&status_tx, &error);
-            child.kill().await.ok();
-            writer.abort();
-            reader.abort();
-            if let Some(task) = stderr_task.as_ref() {
-                task.abort();
-            }
-            return;
+            startup_error = Some(error);
+            break;
         }
 
         tokio::select! {
-            ready = &mut ready_rx => {
-                match ready {
+            ready_result = &mut ready_rx => {
+                match ready_result {
                     Ok(Ok(metadata)) => {
-                        set_ready(&status_tx, metadata);
+                        if metadata.model_id != spec.model_id
+                            || metadata.max_model_len != spec.max_model_len
+                        {
+                            startup_error = Some(format!(
+                                "worker ready metadata mismatch for model {}",
+                                spec.model_id
+                            ));
+                            break;
+                        }
+                        ready = Some(metadata);
                         break;
                     }
                     Ok(Err(error)) => {
-                        fail_pending(&pending, "worker_load_failed", &error);
-                        mark_failed(&status_tx, &error);
-                        child.kill().await.ok();
-                        writer.abort();
-                        reader.abort();
-                        if let Some(task) = stderr_task.as_ref() {
-                            task.abort();
-                        }
-                        return;
+                        startup_error = Some(error);
+                        break;
                     }
                     Err(_) => {
-                        fail_pending(&pending, "worker_unavailable", "worker closed before ready");
-                        mark_failed(&status_tx, "worker closed before ready");
-                        child.kill().await.ok();
-                        writer.abort();
-                        reader.abort();
-                        if let Some(task) = stderr_task.as_ref() {
-                            task.abort();
-                        }
-                        return;
+                        startup_error = Some("worker closed before ready".to_string());
+                        break;
                     }
                 }
             }
             _ = &mut startup_deadline => {
-                fail_pending(&pending, "worker_startup_timeout", "worker startup timed out");
-                mark_failed(&status_tx, "worker startup timed out");
-                child.kill().await.ok();
-                writer.abort();
-                reader.abort();
-                if let Some(task) = stderr_task.as_ref() {
-                    task.abort();
-                }
-                return;
+                startup_error = Some("worker startup timed out".to_string());
+                break;
             }
             changed = failure_rx.changed() => {
                 if changed.is_err() {
-                    continue;
+                    startup_error = Some("worker failure channel closed".to_string());
+                    break;
                 }
             }
-            status = child.wait() => {
+            status = wait_for_child(&mut child) => {
                 let error = match status {
                     Ok(status) => format!("worker exited during startup: {status}"),
                     Err(error) => format!("worker wait failed: {error}"),
                 };
-                fail_pending(&pending, "worker_unavailable", &error);
-                mark_stopped(&status_tx, Some(error));
-                writer.abort();
-                reader.abort();
-                if let Some(task) = stderr_task.as_ref() {
-                    task.abort();
-                }
-                return;
+                startup_error = Some(error);
+                break;
             }
             _ = shutdown_rx.changed() => {
-                send_shutdown(&command_tx, &spec).await;
-                wait_for_exit_or_kill(&mut child, spec.shutdown_grace).await;
-                fail_pending(&pending, "worker_shutdown", "worker shut down");
-                mark_stopped(&status_tx, None);
-                writer.abort();
-                reader.abort();
-                if let Some(task) = stderr_task.as_ref() {
-                    task.abort();
-                }
-                return;
+                shutdown_requested = true;
+                break;
             }
         }
     }
 
+    if let Some(metadata) = ready {
+        set_ready(&status_tx, metadata);
+    } else {
+        let error = startup_error.unwrap_or_else(|| "worker startup failed".to_string());
+        let code = if error.contains("timed out") {
+            "worker_startup_timeout"
+        } else if error.contains("load") || error.contains("ready") {
+            "worker_load_failed"
+        } else {
+            "worker_unavailable"
+        };
+        fail_pending(&pending, code, &error);
+        mark_failed(&status_tx, &error);
+        if shutdown_requested {
+            send_shutdown(&command_tx, &spec).await;
+        }
+        terminate_child(&mut child).await;
+        writer.abort();
+        reader.abort();
+        if let Some(task) = stderr_task.as_ref() {
+            task.abort();
+        }
+        return;
+    }
+
+    let mut established_error = None;
     loop {
         let failure = failure_rx.borrow_and_update().clone();
         if let Some(error) = failure {
-            fail_pending(&pending, "worker_unavailable", &error);
-            mark_failed(&status_tx, &error);
-            child.kill().await.ok();
-            writer.abort();
-            reader.abort();
-            if let Some(task) = stderr_task.as_ref() {
-                task.abort();
-            }
-            return;
+            established_error = Some(error);
+            break;
         }
 
         tokio::select! {
             changed = failure_rx.changed() => {
                 if changed.is_err() {
-                    continue;
+                    established_error = Some("worker failure channel closed".to_string());
+                    break;
                 }
             }
-            status = child.wait() => {
+            status = wait_for_child(&mut child) => {
                 let error = match status {
                     Ok(status) => format!("worker exited: {status}"),
                     Err(error) => format!("worker wait failed: {error}"),
                 };
-                fail_pending(&pending, "worker_unavailable", &error);
-                mark_stopped(&status_tx, Some(error));
-                writer.abort();
-                reader.abort();
-                if let Some(task) = stderr_task.as_ref() {
-                    task.abort();
-                }
-                return;
+                established_error = Some(error);
+                break;
             }
             _ = shutdown_rx.changed() => {
-                send_shutdown(&command_tx, &spec).await;
-                wait_for_exit_or_kill(&mut child, spec.shutdown_grace).await;
-                fail_pending(&pending, "worker_shutdown", "worker shut down");
-                mark_stopped(&status_tx, None);
-                writer.abort();
-                reader.abort();
-                if let Some(task) = stderr_task.as_ref() {
-                    task.abort();
-                }
-                return;
+                shutdown_requested = true;
+                break;
             }
+        }
+    }
+
+    if shutdown_requested {
+        send_shutdown(&command_tx, &spec).await;
+        wait_for_exit_or_kill(&mut child, spec.shutdown_grace).await;
+        fail_pending(&pending, "worker_shutdown", "worker shut down");
+        mark_stopped(&status_tx, None);
+    } else if let Some(error) = established_error {
+        fail_pending(&pending, "worker_unavailable", &error);
+        mark_failed(&status_tx, &error);
+        terminate_child(&mut child).await;
+    } else {
+        mark_stopped(&status_tx, Some("worker stopped".to_string()));
+    }
+
+    writer.abort();
+    reader.abort();
+    if let Some(task) = stderr_task.as_ref() {
+        task.abort();
+    }
+}
+
+async fn wait_for_child(child: &mut Option<Child>) -> std::io::Result<std::process::ExitStatus> {
+    match child {
+        Some(child) => child.wait().await,
+        None => std::future::pending().await,
+    }
+}
+
+async fn terminate_child(child: &mut Option<Child>) {
+    if let Some(child) = child {
+        child.kill().await.ok();
+    }
+}
+
+async fn wait_for_exit_or_kill(child: &mut Option<Child>, grace: Duration) {
+    let Some(child) = child else {
+        return;
+    };
+    match timeout(grace, child.wait()).await {
+        Ok(Ok(_)) => {}
+        _ => {
+            child.kill().await.ok();
         }
     }
 }
 
 async fn writer_task(
-    mut stdin: tokio::process::ChildStdin,
+    mut writer: Box<dyn AsyncWrite + Unpin + Send>,
     mut command_rx: mpsc::Receiver<Vec<u8>>,
     failure_tx: watch::Sender<Option<String>>,
 ) {
     while let Some(frame) = command_rx.recv().await {
-        if let Err(error) = stdin.write_all(&frame).await {
-            let _ = failure_tx.send(Some(format!("worker stdin write failed: {error}")));
+        if let Err(error) = writer.write_all(&frame).await {
+            let _ = failure_tx.send(Some(format!("worker transport write failed: {error}")));
             return;
         }
-        if let Err(error) = stdin.flush().await {
-            let _ = failure_tx.send(Some(format!("worker stdin flush failed: {error}")));
+        if let Err(error) = writer.flush().await {
+            let _ = failure_tx.send(Some(format!("worker transport flush failed: {error}")));
             return;
         }
     }
 }
 
 async fn reader_task(
-    mut stdout: tokio::process::ChildStdout,
+    mut reader: Box<dyn AsyncRead + Unpin + Send>,
     model_id: String,
     max_rpc_frame_bytes: usize,
     pending: Arc<Mutex<HashMap<u64, mpsc::Sender<WorkerEvent>>>>,
@@ -605,7 +693,7 @@ async fn reader_task(
 ) {
     let mut ready_tx = Some(ready_tx);
     loop {
-        let payload = match read_frame_async(&mut stdout, max_rpc_frame_bytes).await {
+        let payload = match read_frame_async(&mut reader, max_rpc_frame_bytes).await {
             Ok(payload) => payload,
             Err(error) => {
                 let _ = failure_tx.send(Some(error));
@@ -672,7 +760,10 @@ async fn reader_task(
                     return;
                 }
             }
-            InboundAction::Bye => return,
+            InboundAction::Bye => {
+                let _ = failure_tx.send(Some("worker closed the session".into()));
+                return;
+            }
         }
     }
 }
@@ -923,15 +1014,6 @@ async fn send_shutdown(command_tx: &mpsc::Sender<Vec<u8>>, spec: &WorkerSpec) {
     }
 }
 
-async fn wait_for_exit_or_kill(child: &mut Child, grace: Duration) {
-    match timeout(grace, child.wait()).await {
-        Ok(Ok(_)) => {}
-        _ => {
-            child.kill().await.ok();
-        }
-    }
-}
-
 fn text_field(
     value: Result<capnp::text::Reader<'_>, capnp::Error>,
     field: &str,
@@ -969,10 +1051,12 @@ fn build_hello_frame(spec: &WorkerSpec) -> Result<Vec<u8>, rpc::RpcError> {
         envelope.set_event_seq(0);
         envelope.set_model_id(spec.model_id.as_str());
         let mut hello = envelope.init_hello();
-        hello.set_model_path(spec.model_path.to_string_lossy().as_ref());
+        // Execution metadata lives in worker-local YAML. The legacy hello
+        // fields remain in the protocol for compatibility but are unused.
+        hello.set_model_path("");
         hello.set_model_id(spec.model_id.as_str());
-        hello.set_device(spec.device.as_str());
-        hello.set_dtype(spec.dtype.as_str());
+        hello.set_device("");
+        hello.set_dtype("");
         hello.set_max_model_len(spec.max_model_len);
     }
     rpc::encode_envelope(&message, spec.max_rpc_frame_bytes)

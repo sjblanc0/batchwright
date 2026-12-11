@@ -11,11 +11,14 @@ use crate::config::{Config, ModelConfig, SchedulerMode};
 use crate::metrics::{Metrics, ModelMetrics};
 use crate::router::{PublicModel, RoutableModel, Router};
 use crate::scheduler;
-use crate::worker::{WorkerHandle, WorkerSpec, WorkerStatus};
+use crate::worker::{RemoteWorkerSpec, WorkerSpec, WorkerStatus};
+use crate::worker_backend::{StatefulWorkerBackend, WorkerBackend};
+use crate::worker_self_hosted::SelfHostedWorker;
 
 pub struct ModelRuntime {
     pub config: ModelConfig,
-    pub worker: WorkerHandle,
+    pub worker: Arc<dyn WorkerBackend>,
+    pub stateful_worker: Option<Arc<dyn StatefulWorkerBackend>>,
     pub queue: Arc<AdmissionQueue>,
     pub metrics: Arc<ModelMetrics>,
 }
@@ -67,16 +70,25 @@ impl ModelRegistry {
 
         for model in &config.models {
             let model_metrics = metrics.get(&model.id);
+            let profile = config
+                .workers
+                .get(&model.worker)
+                .expect("validated worker profile");
+            let endpoint = profile.endpoint_config().map(|endpoint| RemoteWorkerSpec {
+                host: endpoint.host,
+                port: endpoint.port,
+                connect_timeout: Duration::from_millis(profile.connect_timeout_ms),
+                auth_token: profile.auth_token_from_env(),
+                tls: profile.tls.clone(),
+            });
             let spec = WorkerSpec {
-                command: config.worker.command.clone(),
+                command: profile.command.clone(),
+                endpoint,
                 model_id: model.id.clone(),
-                model_path: model.path.clone(),
-                device: model.device.clone(),
-                dtype: model.dtype.clone(),
                 max_model_len: model.max_model_len,
                 startup_timeout: Duration::from_millis(model.startup_timeout_ms),
                 shutdown_grace: Duration::from_millis(config.server.shutdown_grace_ms),
-                max_rpc_frame_bytes: config.worker.max_rpc_frame_bytes,
+                max_rpc_frame_bytes: profile.max_rpc_frame_bytes,
                 event_buffer_capacity: model.admission.client_buffer_capacity,
             };
             let queue = Arc::new(AdmissionQueue::new(
@@ -85,11 +97,17 @@ impl ModelRegistry {
             ));
             let runtime = match model.scheduler.mode {
                 SchedulerMode::Serial => {
-                    let worker = WorkerHandle::spawn(spec).await;
-                    spawn_status_watcher(&worker, model_metrics.clone());
+                    let worker = SelfHostedWorker::spawn(spec).await;
+                    let capabilities = worker.capabilities();
+                    capabilities
+                        .validate_scheduler(model.scheduler.mode)
+                        .map_err(|_| DuplicateModelError)?;
+                    spawn_status_watcher(worker.clone(), model_metrics.clone());
+                    let worker_backend: Arc<dyn WorkerBackend> = worker;
                     let runtime = Arc::new(ModelRuntime {
                         config: model.clone(),
-                        worker,
+                        worker: worker_backend,
+                        stateful_worker: None,
                         queue,
                         metrics: model_metrics,
                     });
@@ -97,15 +115,22 @@ impl ModelRegistry {
                     runtime
                 }
                 SchedulerMode::Batched => {
-                    let (worker, batch_events) = WorkerHandle::spawn_batched(spec).await;
-                    spawn_status_watcher(&worker, model_metrics.clone());
+                    let worker = SelfHostedWorker::spawn_batched(spec).await;
+                    let capabilities = worker.capabilities();
+                    capabilities
+                        .validate_scheduler(model.scheduler.mode)
+                        .map_err(|_| DuplicateModelError)?;
+                    spawn_status_watcher(worker.clone(), model_metrics.clone());
+                    let stateful_worker: Arc<dyn StatefulWorkerBackend> = worker.clone();
+                    let worker_backend: Arc<dyn WorkerBackend> = worker;
                     let runtime = Arc::new(ModelRuntime {
                         config: model.clone(),
-                        worker,
+                        worker: worker_backend,
+                        stateful_worker: Some(stateful_worker),
                         queue,
                         metrics: model_metrics,
                     });
-                    scheduler::spawn_batched(runtime.clone(), batch_events, shutdown_rx.clone());
+                    scheduler::spawn_batched(runtime.clone(), shutdown_rx.clone());
                     runtime
                 }
             };
@@ -148,7 +173,7 @@ impl ModelRegistry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DuplicateModelError;
 
-fn spawn_status_watcher(worker: &WorkerHandle, metrics: Arc<ModelMetrics>) {
+fn spawn_status_watcher(worker: Arc<dyn WorkerBackend>, metrics: Arc<ModelMetrics>) {
     let mut status_rx = worker.status_receiver();
     tokio::spawn(async move {
         loop {

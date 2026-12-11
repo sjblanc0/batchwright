@@ -4,11 +4,12 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use tokio::sync::{mpsc, watch};
+use tokio::sync::watch;
 
 use crate::admission::{Job, JobEvent};
 use crate::registry::ModelRuntime;
-use crate::worker::{GenerationParams, WorkerEvent, WorkerStatus};
+use crate::worker::{GenerationParams, WorkerEvent, WorkerEventStream, WorkerStatus};
+use crate::worker_backend::WorkerRequest;
 
 pub fn spawn(model: Arc<ModelRuntime>, shutdown_rx: watch::Receiver<bool>) {
     tokio::spawn(run_scheduler(model, shutdown_rx));
@@ -85,7 +86,7 @@ async fn run_job(
         top_p: job.top_p,
         seed: job.seed,
     };
-    let mut session = match model.worker.start_generation(params).await {
+    let session = match model.worker.generate(WorkerRequest { params }).await {
         Ok(session) => session,
         Err(_) => {
             send_error(
@@ -110,7 +111,7 @@ async fn run_job(
                         if job.event_tx.send(JobEvent::Token { token_id, text, event_seq }).await.is_err()
                             && !cancel_sent
                         {
-                            session.cancel().await;
+                            model.worker.cancel(session.request_id).await;
                             cancel_sent = true;
                         }
                     }
@@ -158,14 +159,14 @@ async fn run_job(
                 }
             }
             _ = job.cancel.cancelled(), if !cancel_sent => {
-                session.cancel().await;
+                model.worker.cancel(session.request_id).await;
                 cancel_sent = true;
             }
             changed = shutdown_rx.changed(), if !shutdown_requested => {
                 if changed.is_err() || *shutdown_rx.borrow() {
                     shutdown_requested = true;
                     if !cancel_sent {
-                        session.cancel().await;
+                        model.worker.cancel(session.request_id).await;
                         cancel_sent = true;
                     }
                 }
@@ -218,20 +219,17 @@ struct BatchState {
     next_decode_id: u64,
 }
 
-pub fn spawn_batched(
-    model: Arc<ModelRuntime>,
-    events: mpsc::Receiver<WorkerEvent>,
-    shutdown_rx: watch::Receiver<bool>,
-) {
-    tokio::spawn(run_batched(model, events, shutdown_rx));
+pub fn spawn_batched(model: Arc<ModelRuntime>, shutdown_rx: watch::Receiver<bool>) {
+    tokio::spawn(run_batched(model, shutdown_rx));
 }
 
-async fn run_batched(
-    model: Arc<ModelRuntime>,
-    mut events: mpsc::Receiver<WorkerEvent>,
-    mut shutdown_rx: watch::Receiver<bool>,
-) {
+async fn run_batched(model: Arc<ModelRuntime>, mut shutdown_rx: watch::Receiver<bool>) {
     let mut status_rx = model.worker.status_receiver();
+    let events = model
+        .stateful_worker
+        .as_ref()
+        .expect("batched scheduler requires a stateful worker")
+        .events();
 
     loop {
         let status = status_rx.borrow().clone();
@@ -280,7 +278,7 @@ async fn run_batched(
         if !admit_and_prefill(
             &model,
             &mut state,
-            &mut events,
+            &events,
             &mut status_rx,
             &mut shutdown_rx,
         )
@@ -325,7 +323,11 @@ async fn run_batched(
         state.next_decode_id = state.next_decode_id.wrapping_add(1);
         model.metrics.record_batch_size(selected.len() as u64);
         let started = Instant::now();
-        if model.worker.decode(command_id, &selected).await.is_err() {
+        let stateful = model
+            .stateful_worker
+            .as_ref()
+            .expect("batched scheduler requires a stateful worker");
+        if stateful.decode(command_id, &selected).await.is_err() {
             fail_all_active(&model, &mut state, "worker_unavailable").await;
             drain_waiting(&model);
             return;
@@ -333,7 +335,7 @@ async fn run_batched(
         let outcome = await_step(
             &model,
             &mut state,
-            &mut events,
+            &events,
             &mut status_rx,
             &mut shutdown_rx,
             command_id,
@@ -358,7 +360,7 @@ async fn run_batched(
 async fn admit_and_prefill(
     model: &ModelRuntime,
     state: &mut BatchState,
-    events: &mut mpsc::Receiver<WorkerEvent>,
+    events: &WorkerEventStream,
     status_rx: &mut watch::Receiver<WorkerStatus>,
     shutdown_rx: &mut watch::Receiver<bool>,
 ) -> bool {
@@ -418,8 +420,11 @@ async fn admit_and_prefill(
             seed: job.seed,
         };
         let started = Instant::now();
-        if model
-            .worker
+        let stateful = model
+            .stateful_worker
+            .as_ref()
+            .expect("batched scheduler requires a stateful worker");
+        if stateful
             .prefill(sequence_id, sequence_id, &params)
             .await
             .is_err()
@@ -443,7 +448,7 @@ async fn admit_and_prefill(
 async fn await_step(
     model: &ModelRuntime,
     state: &mut BatchState,
-    events: &mut mpsc::Receiver<WorkerEvent>,
+    events: &WorkerEventStream,
     status_rx: &mut watch::Receiver<WorkerStatus>,
     shutdown_rx: &mut watch::Receiver<bool>,
     command_id: u64,
@@ -609,7 +614,9 @@ async fn cancel_active(model: &ModelRuntime, state: &mut BatchState, sequence_id
     };
     state.decode_order.retain(|id| *id != sequence_id);
     model.metrics.set_active(state.active.len() as u64);
-    model.worker.cancel_sequence(sequence_id).await;
+    if let Some(stateful) = model.stateful_worker.as_ref() {
+        let _ = stateful.cancel_sequence(sequence_id).await;
+    }
     model.metrics.record_outcome("cancelled");
     model.metrics.record_cancellation();
     model

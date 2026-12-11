@@ -36,9 +36,6 @@ impl TestServer {
         let dir = tempfile::tempdir().unwrap();
         let markers = dir.path().join("markers");
         fs::create_dir_all(&markers).unwrap();
-        for model in ["alpha", "slow-beta"] {
-            fs::create_dir_all(dir.path().join("models").join(model)).unwrap();
-        }
         let port = free_port();
         let command = vec![
             fake_worker.to_string_lossy().into_owned(),
@@ -51,12 +48,10 @@ impl TestServer {
             "--slow-token-delay-ms".to_string(),
             "100".to_string(),
         ];
-        let model = |id: &str, max_waiting: usize| {
+        let model = |id: &str, worker: &str, max_waiting: usize| {
             json!({
                 "id": id,
-                "path": format!("models/{id}"),
-                "device": "cpu",
-                "dtype": "float32",
+                "worker": worker,
                 "max_model_len": 128,
                 "startup_timeout_ms": 4000,
                 "admission": {
@@ -78,13 +73,21 @@ impl TestServer {
                 "listen": format!("127.0.0.1:{port}"),
                 "shutdown_grace_ms": 1500,
             },
-            "worker": {
-                "command": command,
-                "max_rpc_frame_bytes": 1048576,
+            "workers": {
+                "alpha-worker": {
+                    "type": "hosted",
+                    "command": command.clone(),
+                    "max_rpc_frame_bytes": 1048576,
+                },
+                "beta-worker": {
+                    "type": "hosted",
+                    "command": command,
+                    "max_rpc_frame_bytes": 1048576,
+                },
             },
             "models": [
-                model("alpha", 4),
-                model("slow-beta", 1),
+                model("alpha", "alpha-worker", 4),
+                model("slow-beta", "beta-worker", 1),
             ],
         });
         let config_path = dir.path().join("batchwright.json");

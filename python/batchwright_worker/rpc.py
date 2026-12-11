@@ -115,15 +115,12 @@ def write_envelope(
 
 
 @contextmanager
-def read_envelope(
-    stream: BinaryIO,
+def read_envelope_payload(
+    payload: bytes,
     *,
-    max_frame_bytes: int = DEFAULT_MAX_FRAME_BYTES,
     expected_model_id: str | None = None,
 ) -> Iterator[Any]:
-    """Read and validate one envelope, yielding a pycapnp reader."""
-    payload = read_frame(stream, max_frame_bytes)
-
+    """Parse and validate one already-framed envelope payload."""
     try:
         context = Envelope.from_bytes(payload)
         envelope = context.__enter__()
@@ -141,3 +138,26 @@ def read_envelope(
         yield envelope
     finally:
         context.__exit__(None, None, None)
+
+
+@contextmanager
+def read_envelope(
+    stream: BinaryIO,
+    *,
+    max_frame_bytes: int = DEFAULT_MAX_FRAME_BYTES,
+    expected_model_id: str | None = None,
+) -> Iterator[Any]:
+    """Read and validate one envelope, yielding a pycapnp reader."""
+    payload = read_frame(stream, max_frame_bytes)
+    with read_envelope_payload(payload, expected_model_id=expected_model_id) as envelope:
+        yield envelope
+
+
+def encode_envelope(envelope: Any, max_frame_bytes: int = DEFAULT_MAX_FRAME_BYTES) -> bytes:
+    """Serialize one envelope into a complete framed payload."""
+    payload = envelope.to_bytes()
+    if not payload:
+        raise EmptyFrame("zero-length frame")
+    if len(payload) > max_frame_bytes:
+        raise FrameTooLarge(f"frame length {len(payload)} exceeds maximum {max_frame_bytes}")
+    return len(payload).to_bytes(4, "big") + payload

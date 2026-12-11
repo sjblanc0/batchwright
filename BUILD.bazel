@@ -8,5 +8,6 @@ filegroup(
         "//python/tests:all_py_sources",
         "//tests/batch:all_py_sources",
         "//tests/worker:all_py_sources",
+        "//tests/transport:all_py_sources",
     ],
 )

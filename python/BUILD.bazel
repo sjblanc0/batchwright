@@ -15,6 +15,7 @@ py_library(
     imports = ["."],
     deps = [
         "@pip//pycapnp",
+        "@pip//pyyaml",
         "@pip//safetensors",
         "@pip//tokenizers",
         "@pip//torch",
