@@ -1,7 +1,9 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use batchwright::worker::{GenerationParams, WorkerEvent, WorkerHandle, WorkerSpec, WorkerStatus};
+use batchwright::worker::{
+    GenerationParams, RemoteWorkerSpec, WorkerEvent, WorkerHandle, WorkerSpec, WorkerStatus,
+};
 use tempfile::TempDir;
 
 fn runfile_path(path: &str) -> PathBuf {
@@ -20,11 +22,9 @@ fn spec(model_id: &str, args: &[&str]) -> (WorkerSpec, TempDir) {
     command.extend(args.iter().map(|arg| arg.to_string()));
     (
         WorkerSpec {
-            command,
+            command: Some(command),
+            endpoint: None,
             model_id: model_id.to_string(),
-            model_path: dir.path().to_path_buf(),
-            device: "cpu".into(),
-            dtype: "float32".into(),
             max_model_len: 128,
             startup_timeout: Duration::from_millis(500),
             shutdown_grace: Duration::from_millis(500),
@@ -184,4 +184,60 @@ async fn two_workers_shutdown_independently() {
     assert!(beta.shutdown(Duration::from_secs(2)).await);
     assert!(Path::new(&marker).join("alpha.shutdown").exists());
     assert!(Path::new(&marker).join("slow_beta.shutdown").exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_worker_over_tcp() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    drop(listener);
+
+    let mut child = tokio::process::Command::new(fake_worker_path())
+        .arg("--listen")
+        .arg(address.to_string())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    let spec = WorkerSpec {
+        command: None,
+        endpoint: Some(RemoteWorkerSpec {
+            host: "127.0.0.1".into(),
+            port: address.port(),
+            connect_timeout: Duration::from_secs(2),
+            auth_token: None,
+            tls: None,
+        }),
+        model_id: "alpha".into(),
+        max_model_len: 128,
+        startup_timeout: Duration::from_secs(2),
+        shutdown_grace: Duration::from_secs(1),
+        max_rpc_frame_bytes: 1_048_576,
+        event_buffer_capacity: 16,
+    };
+    let handle = WorkerHandle::spawn(spec).await;
+    let status = handle.wait_ready(Duration::from_secs(2)).await;
+    assert!(status.ready, "{status:?}");
+
+    let mut session = handle.start_generation(params("hello", 2)).await.unwrap();
+    let mut terminal = None;
+    while let Some(event) = session.events.recv().await {
+        if !matches!(event, WorkerEvent::Token { .. }) {
+            terminal = Some(event);
+            break;
+        }
+    }
+    assert!(matches!(
+        terminal,
+        Some(WorkerEvent::Finished {
+            completion_tokens: 2,
+            ..
+        })
+    ));
+    assert!(handle.shutdown(Duration::from_secs(2)).await);
+    let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
 }

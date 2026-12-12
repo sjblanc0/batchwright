@@ -18,11 +18,11 @@ if [[ ! -x "$ruff" ]]; then
 fi
 
 if [[ "$mode" == "format" ]]; then
-  exec "$ruff" format --check python tests/worker
+  exec "$ruff" format --check python tests/worker tests/batch tests/transport tests/batch tests/transport
 fi
 
 if [[ "$mode" == "lint" ]]; then
-  exec "$ruff" check python tests/worker
+  exec "$ruff" check python tests/worker tests/batch tests/transport
 fi
 
 echo "unknown mode: $mode" >&2

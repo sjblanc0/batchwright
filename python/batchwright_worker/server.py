@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any, BinaryIO
 
 from batchwright_worker.batched import CachedRuntime
+from batchwright_worker.config import WorkerConfig
 from batchwright_worker.rpc import (
     DEFAULT_MAX_FRAME_BYTES,
     ConnectionClosed,
@@ -15,8 +16,7 @@ from batchwright_worker.rpc import (
     RpcError,
     UnsupportedVersion,
     new_envelope,
-    read_envelope,
-    write_envelope,
+    read_envelope_payload,
 )
 from batchwright_worker.runtime import (
     GenerationError,
@@ -25,6 +25,7 @@ from batchwright_worker.runtime import (
     Runtime,
     TokenDelta,
 )
+from batchwright_worker.transport import FrameTransport, StreamTransport
 
 logger = logging.getLogger(__name__)
 
@@ -44,14 +45,20 @@ class WorkerServer:
 
     def __init__(
         self,
-        input_stream: BinaryIO,
-        output_stream: BinaryIO,
+        input_stream: BinaryIO | None,
+        output_stream: BinaryIO | None,
         *,
         runtime_factory: Any = CachedRuntime,
         max_frame_bytes: int = DEFAULT_MAX_FRAME_BYTES,
+        config: WorkerConfig | None = None,
+        transport: FrameTransport | None = None,
     ) -> None:
-        self._input = input_stream
-        self._output = output_stream
+        if transport is None:
+            if input_stream is None or output_stream is None:
+                raise ValueError("WorkerServer requires streams or a transport")
+            transport = StreamTransport(input_stream, output_stream)
+        self._transport = transport
+        self._config = config
         self._max_frame_bytes = max_frame_bytes
         self._runtime: Runtime = runtime_factory()
         self._model_id: str | None = None
@@ -68,10 +75,8 @@ class WorkerServer:
         try:
             while not self._stop_requested:
                 try:
-                    with read_envelope(
-                        self._input,
-                        max_frame_bytes=self._max_frame_bytes,
-                    ) as envelope:
+                    payload = self._transport.read_frame(self._max_frame_bytes)
+                    with read_envelope_payload(payload) as envelope:
                         keep_running = self._handle_envelope(envelope)
                 except ConnectionClosed:
                     break
@@ -126,17 +131,31 @@ class WorkerServer:
             self._safe_fatal_error("protocol_error", "hello was already completed")
             return False
         hello = envelope.hello
-        model_path = str(hello.modelPath)
-        model_id = str(hello.modelId)
-        device = str(hello.device)
-        dtype = str(hello.dtype)
-        max_model_len = int(hello.maxModelLen)
-        if not model_path or not model_id or not device or not dtype or max_model_len <= 0:
-            self._safe_fatal_error("invalid_hello", "hello contains missing or invalid fields")
-            return False
-        if str(envelope.modelId) != model_id:
-            self._safe_fatal_error("model_mismatch", "envelope and hello model IDs differ")
-            return False
+        hello_model_id = str(hello.modelId)
+        if self._config is not None:
+            model_id = self._config.model.model_id
+            model_path = self._config.model.path
+            device = self._config.model.device
+            dtype = self._config.model.dtype
+            max_model_len = self._config.model.max_model_len
+            if hello_model_id != model_id or str(envelope.modelId) != model_id:
+                self._safe_fatal_error(
+                    "model_mismatch",
+                    "hello model ID does not match worker configuration",
+                )
+                return False
+        else:
+            model_path = str(hello.modelPath)
+            model_id = hello_model_id
+            device = str(hello.device)
+            dtype = str(hello.dtype)
+            max_model_len = int(hello.maxModelLen)
+            if not model_path or not model_id or not device or not dtype or max_model_len <= 0:
+                self._safe_fatal_error("invalid_hello", "hello contains missing or invalid fields")
+                return False
+            if str(envelope.modelId) != model_id:
+                self._safe_fatal_error("model_mismatch", "envelope and hello model IDs differ")
+                return False
 
         config = ModelConfig(
             model_path=model_path,
@@ -587,7 +606,7 @@ class WorkerServer:
     def _send(self, envelope: Any) -> None:
         try:
             with self._write_lock:
-                write_envelope(self._output, envelope, self._max_frame_bytes)
+                self._transport.write_frame(envelope.to_bytes(), self._max_frame_bytes)
         except RpcError:
             self._io_failed = True
             self._stop_requested = True

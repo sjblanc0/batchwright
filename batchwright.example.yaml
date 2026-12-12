@@ -1,0 +1,55 @@
+server:
+  listen: 127.0.0.1:8080
+  shutdown_grace_ms: 5000
+
+workers:
+  tiny-alpha-worker:
+    type: native
+    command:
+      - python3
+      - -m
+      - batchwright_worker
+      - serve
+      - --config
+      - examples/workers/tiny-alpha.yaml
+
+  tiny-beta-worker:
+    type: native
+    command:
+      - python3
+      - -m
+      - batchwright_worker
+      - serve
+      - --config
+      - examples/workers/tiny-beta.yaml
+
+models:
+  - id: tiny-alpha
+    worker: tiny-alpha-worker
+    max_model_len: 1024
+    startup_timeout_ms: 10000
+    admission:
+      max_waiting_requests: 4
+      queue_timeout_ms: 30000
+      client_buffer_capacity: 16
+    scheduler:
+      mode: batched
+      max_active_sequences: 4
+      max_prefill_tokens_per_iteration: 256
+      max_decode_tokens_per_iteration: 4
+      max_request_output_tokens: 128
+
+  - id: tiny-beta
+    worker: tiny-beta-worker
+    max_model_len: 1024
+    startup_timeout_ms: 10000
+    admission:
+      max_waiting_requests: 4
+      queue_timeout_ms: 30000
+      client_buffer_capacity: 16
+    scheduler:
+      mode: batched
+      max_active_sequences: 4
+      max_prefill_tokens_per_iteration: 256
+      max_decode_tokens_per_iteration: 4
+      max_request_output_tokens: 128

@@ -1,7 +1,8 @@
 //! Scripted Cap'n Proto worker used by server and supervisor tests.
 
 use std::fs;
-use std::io::{BufReader, BufWriter, Write};
+use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -23,7 +24,10 @@ struct Options {
     exit_after_ready: bool,
     crash_on_prompt: Option<String>,
     shutdown_dir: Option<PathBuf>,
+    listen: Option<String>,
 }
+
+type WorkerWriter = Arc<Mutex<Box<dyn Write + Send>>>;
 
 struct ActiveRequest {
     request_id: u64,
@@ -40,9 +44,23 @@ fn main() {
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let options = parse_options()?;
-    let stdin = std::io::stdin();
-    let mut reader = BufReader::new(stdin.lock());
-    let writer = Arc::new(Mutex::new(BufWriter::new(std::io::stdout())));
+    let (mut reader, writer): (Box<dyn BufRead + Send>, WorkerWriter) =
+        if let Some(listen) = &options.listen {
+            let listener = TcpListener::bind(listen)?;
+            let (stream, _) = listener.accept()?;
+            let read_stream = stream.try_clone()?;
+            (
+                Box::new(BufReader::new(read_stream)),
+                Arc::new(Mutex::new(Box::new(stream))),
+            )
+        } else {
+            let stdin = std::io::stdin();
+            let stdout = std::io::stdout();
+            (
+                Box::new(BufReader::new(stdin)),
+                Arc::new(Mutex::new(Box::new(BufWriter::new(stdout)))),
+            )
+        };
 
     let message = rpc::read_envelope(&mut reader, MAX_FRAME_BYTES, None)?;
     let (model_id, max_model_len) = {
@@ -150,7 +168,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
 #[allow(clippy::too_many_arguments)]
 fn generate_tokens(
-    writer: &Arc<Mutex<BufWriter<std::io::Stdout>>>,
+    writer: &WorkerWriter,
     model_id: &str,
     request_id: u64,
     sequence_id: u64,
@@ -214,7 +232,7 @@ fn write_shutdown_marker(options: &Options, model_id: &str) {
 }
 
 fn send_ready(
-    writer: &Arc<Mutex<BufWriter<std::io::Stdout>>>,
+    writer: &WorkerWriter,
     model_id: &str,
     max_model_len: u32,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -235,7 +253,7 @@ fn send_ready(
 }
 
 fn send_token(
-    writer: &Arc<Mutex<BufWriter<std::io::Stdout>>>,
+    writer: &WorkerWriter,
     model_id: &str,
     request_id: u64,
     sequence_id: u64,
@@ -254,7 +272,7 @@ fn send_token(
 }
 
 fn send_finished(
-    writer: &Arc<Mutex<BufWriter<std::io::Stdout>>>,
+    writer: &WorkerWriter,
     model_id: &str,
     request_id: u64,
     sequence_id: u64,
@@ -279,7 +297,7 @@ fn send_finished(
 }
 
 fn send_cancelled(
-    writer: &Arc<Mutex<BufWriter<std::io::Stdout>>>,
+    writer: &WorkerWriter,
     model_id: &str,
     request_id: u64,
     sequence_id: u64,
@@ -303,10 +321,7 @@ fn send_cancelled(
     write_message(writer, &message)
 }
 
-fn send_bye(
-    writer: &Arc<Mutex<BufWriter<std::io::Stdout>>>,
-    model_id: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
+fn send_bye(writer: &WorkerWriter, model_id: &str) -> Result<(), Box<dyn std::error::Error>> {
     let mut message = Builder::new_default();
     {
         let mut envelope = message.init_root::<envelope::Builder>();
@@ -331,7 +346,7 @@ fn set_common(
 }
 
 fn write_message(
-    writer: &Arc<Mutex<BufWriter<std::io::Stdout>>>,
+    writer: &WorkerWriter,
     message: &Builder<capnp::message::HeapAllocator>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut writer = writer.lock().expect("fake worker writer poisoned");
@@ -363,6 +378,12 @@ fn parse_options() -> Result<Options, Box<dyn std::error::Error>> {
                     args.next()
                         .ok_or_else(|| "missing --shutdown-dir value".to_string())?,
                 ));
+            }
+            "--listen" => {
+                options.listen = Some(
+                    args.next()
+                        .ok_or_else(|| "missing --listen value".to_string())?,
+                );
             }
             other => return Err(format!("unknown fake worker argument: {other}").into()),
         }

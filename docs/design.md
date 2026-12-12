@@ -80,7 +80,7 @@ There is exactly one worker process per loaded model. A worker owns:
 - Batched prefill/decode and per-sequence KV-cache lifecycle
 - Model execution through PyTorch/Transformers and their existing kernels
 
-Workers have no public network listener. Each communicates with the Rust server over its own stdin/stdout pipes. Diagnostics go to stderr.
+Workers have no public network listener by default. A local worker communicates over its stdin/stdout pipes; a remote worker listens only on a private TCP/TLS endpoint. Diagnostics go to stderr or the worker log.
 
 ### 3.3 Why one worker per model
 
@@ -101,15 +101,33 @@ server:
   listen: 127.0.0.1:8080
   shutdown_grace_ms: 10000
 
-worker:
-  command: [".venv/bin/python", "-m", "batchwright_worker", "serve"]
-  max_rpc_frame_bytes: 1048576
+workers:
+  local-worker:
+    type: native
+    command:
+      - .venv/bin/python
+      - -m
+      - batchwright_worker
+      - serve
+      - --config
+      - workers/llama-local.yaml
+    max_rpc_frame_bytes: 1048576
+
+  remote-worker:
+    type: native
+    endpoint: tcp://worker.internal:7000
+    connect_timeout_ms: 5000
+    request_timeout_ms: 30000
+    auth_token_env: BATCHWRIGHT_WORKER_TOKEN
+    tls:
+      ca_path: /run/secrets/batchwright-ca.pem
+      cert_path: /run/secrets/batchwright-client.pem
+      key_path: /run/secrets/batchwright-client-key.pem
+      server_name: worker.internal
 
 models:
   - id: llama-local
-    path: /srv/batchwright/models/llama-local
-    device: cuda:0
-    dtype: bfloat16
+    worker: local-worker
     max_model_len: 4096
     startup_timeout_ms: 120000
     admission:
@@ -124,9 +142,7 @@ models:
       max_request_output_tokens: 256
 
   - id: tiny-cpu
-    path: /srv/batchwright/models/tiny-cpu
-    device: cpu
-    dtype: float32
+    worker: remote-worker
     max_model_len: 1024
     startup_timeout_ms: 30000
     admission:
@@ -144,14 +160,15 @@ models:
 Validation rules:
 
 - The file must be valid YAML with a bounded input size. Reject duplicate mapping keys, unknown fields, and invalid types.
-- `models` is non-empty and every ID is unique.
+- `workers` is a non-empty map. `type` is `native` or `aws-lambda`; Phase 4 accepts only `native`.
+- A native profile has exactly one of `command` for local stdio or `endpoint` for a private remote worker. The command is executed directly, never through a shell.
+- Non-loopback endpoints require TLS and an authentication-token environment variable. Plaintext TCP is limited to loopback tests.
+- `models` is non-empty and every ID is unique. Every model references one worker profile, and every profile is referenced exactly once.
 - IDs match `[a-z0-9][a-z0-9._-]{0,63}` so they are safe for logs and bounded metric labels.
-- Paths are absolute or resolved relative to the YAML file, then canonicalized. They must name local directories.
-- `worker.command` is a non-empty argument vector executed directly, never through a shell.
+- Paths, devices, dtypes, cache limits, and listener settings are in the worker-local YAML, not this file. The control plane never reads that file.
 - `serial` requires `max_active_sequences = 1`; `batched` requires a value greater than one.
-- All limits are positive and internally consistent.
+- All limits are positive and internally consistent. Ready metadata must match the configured model ID and context limit.
 - A request's prompt plus requested output must fit the selected model's `max_model_len`.
-- Device placement is explicit. The server does not silently move a model to another device.
 - Configuration failure prevents startup; there is no partially loaded registry.
 
 The model artifact itself still needs a supported Hugging Face-compatible architecture, configuration, tokenizer, and weights. YAML does not make arbitrary weight formats compatible.
@@ -160,12 +177,13 @@ The model artifact itself still needs a supported Hugging Face-compatible archit
 
 ### 5.1 Contract and transport
 
-Batchwright uses **Cap'n Proto for the schema and wire encoding**, carried as explicitly framed messages over each worker's stdin/stdout.
+Batchwright uses **Cap'n Proto for the schema and wire encoding**, carried as explicitly framed messages over stdio or a private TCP/TLS stream.
 
 - Schema: `schema/batchwright.capnp`
 - Frame: 4-byte big-endian unsigned payload length, followed by one Cap'n Proto message
-- Maximum frame size: `worker.max_rpc_frame_bytes`
-- stdout is binary RPC only; stderr is diagnostics
+- Maximum frame size: `workers.<name>.max_rpc_frame_bytes`
+- Stdio stdout is binary RPC only; stderr is diagnostics
+- Remote connections use TLS and an optional bearer-token prelude before framed messages
 - Rust uses the `capnp` crate and build-time schema generation
 - Python uses `pycapnp` and loads the shared schema at runtime
 - No generated Python binding source is committed
@@ -191,7 +209,7 @@ Message families:
 | Server → worker | `hello`, `generate`, `prefill`, `decode`, `cancel`, `shutdown` |
 | Worker → server | `ready`, `token`, `finished`, `cancelled`, `error`, `bye` |
 
-`hello` carries the selected model's path, device, dtype, context limit, and public model ID. The worker loads that one model and replies `ready` only after its self-check passes. Every subsequent request repeats the model ID; the worker rejects a mismatch.
+`hello` carries the public model ID. The worker loads that one model from its own YAML and replies `ready` only after its self-check passes. The legacy path/device/dtype/context fields remain in the schema for compatibility but are not used by a configured worker. Every subsequent request repeats the model ID; the worker rejects a mismatch.
 
 `generate` supports the serial baseline. `prefill` and `decode` support iteration-level batching. A decode command names the complete set of sequences participating in that iteration; the worker must not implicitly include stale sequences.
 

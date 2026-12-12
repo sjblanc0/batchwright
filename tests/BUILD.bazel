@@ -35,6 +35,32 @@ rust_test(
 )
 
 rust_test(
+    name = "transport_test",
+    srcs = ["transport.rs"],
+    edition = "2021",
+    deps = [
+        "//src:batchwright_lib",
+        "@crates//:rustls-pemfile",
+        "@crates//:tempfile",
+        "@crates//:tokio",
+        "@crates//:tokio-rustls",
+    ],
+)
+
+rust_test(
+    name = "worker_contract_test",
+    srcs = ["worker_contract.rs"],
+    edition = "2021",
+    proc_macro_deps = [
+        "@crates//:async-trait",
+    ],
+    deps = [
+        "//src:batchwright_lib",
+        "@crates//:tokio",
+    ],
+)
+
+rust_test(
     name = "config_test",
     srcs = ["config.rs"],
     edition = "2021",
@@ -54,4 +80,9 @@ rust_test(
         "@crates//:tempfile",
         "@crates//:tokio",
     ],
+)
+
+test_suite(
+    name = "transport-smoke",
+    tests = ["//tests/transport:smoke"],
 )

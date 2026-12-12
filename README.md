@@ -2,15 +2,15 @@
 
 A single-node, multi-model inference server with YAML-defined model registries, per-request model routing, bounded admission, custom scheduling, streaming, cancellation, and observability. Model execution uses PyTorch and existing kernels; the serving path is the project.
 
-**Status:** Phase 0 bootstrap, Phase 1 reference worker, Phase 2 serial multi-model server, and Phase 3 cached and batched runtime implemented on the Phase 3 branch. Bazel is the canonical build and test system. Benchmarks, demo, and full-system integration tests are not implemented yet.
+**Status:** Phases 0-3 are complete. Phase 4 worker abstraction and portable stdio/TCP/TLS transports are implemented on the Phase 4 branch and pass the full local Bazel suite. Bazel is the canonical build and test system. Benchmarks, demo, and full-system integration tests are not implemented yet.
 
 - [Design overview](docs/design.md)
 
 ## Intended shape
 
-- **YAML:** server, worker, per-model admission, scheduler, and local model definitions
+- **YAML:** control-plane worker profiles, per-model admission/scheduler, and separate worker-local model/runtime YAML
 - **Rust:** HTTP/SSE API, model router, per-model admission/scheduling, worker supervision, metrics
-- **Cap'n Proto:** versioned internal RPC schema and wire encoding over framed stdio
+- **Cap'n Proto:** versioned internal RPC schema and wire encoding over framed stdio or private TCP/TLS
 - **Python:** one worker per model; tokenization, sampling, KV-cache lifecycle, PyTorch execution
 - **Per-request `model` field:** selects a loaded model without mutable global/session switch state
 - **Serial baseline retained:** correctness oracle and benchmark comparison
@@ -38,12 +38,13 @@ bazel test //checks:unit-tests
 bazel test //tests/worker:smoke
 bazel test //tests/server:smoke
 bazel test //tests/batch:smoke
+bazel test //tests:transport-smoke
 bazel test //...
 ```
 
-Do not install project toolchains on the host. GitHub Actions builds the same dev-container image and runs separate named checks: `build`, `formatting`, `lint`, `unit-tests`, `worker-smoke`, `serve-smoke`, `batch-smoke`, later phase-specific smoke checks, and `integration-tests`. CI remains offline after dependency installation and uses no model downloads or GPU.
+Do not install project toolchains on the host. GitHub Actions builds the same dev-container image and runs separate named checks: `build`, `formatting`, `lint`, `unit-tests`, `worker-smoke`, `serve-smoke`, `batch-smoke`, `transport-smoke`, later phase-specific smoke checks, and `integration-tests`. CI remains offline after dependency installation and uses no model downloads or GPU.
 
-The worker smoke check builds a tiny local Hugging Face fixture model and exercises the real worker over framed Cap'n Proto RPC. The server smoke check starts the real Rust server with two scripted workers and verifies routing, readiness, streaming, queue isolation, crash isolation, and clean shutdown. The batch smoke check starts two real Python workers with generated Hugging Face fixtures and verifies cached serial and batched parity, same-model overlap, retirement, cancellation, and worker-failure isolation.
+The worker smoke check builds a tiny local Hugging Face fixture model and exercises the real worker over framed Cap'n Proto RPC. The server smoke check starts the real Rust server with two scripted workers and verifies routing, readiness, streaming, queue isolation, crash isolation, and clean shutdown. The batch smoke check starts two real Python workers with generated Hugging Face fixtures and verifies cached serial and batched parity, same-model overlap, retirement, cancellation, and worker-failure isolation. The transport smoke check starts the real worker over stdio, loopback TCP with authentication, and loopback TLS.
 
 ## Planned later phases
 
@@ -60,6 +61,7 @@ Real-model serving and benchmarks will require explicitly configured local model
 
 ## Documentation
 
+- [Worker transports](docs/transports.md)
 - [System overview](docs/images/system-overview.svg)
 - [Request lifecycle](docs/images/request-lifecycle.svg)
 - [Per-model scheduler iterations](docs/images/scheduler-iterations.svg)

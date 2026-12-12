@@ -34,7 +34,7 @@ def free_port() -> int:
 
 def model_config(
     model_id: str,
-    path: str,
+    worker: str,
     *,
     mode: str,
     max_active: int,
@@ -44,9 +44,7 @@ def model_config(
 ) -> dict:
     return {
         "id": model_id,
-        "path": path,
-        "device": "cpu",
-        "dtype": "float32",
+        "worker": worker,
         "max_model_len": 64,
         "startup_timeout_ms": 30000,
         "admission": {
@@ -221,19 +219,41 @@ def main() -> None:
     model_dir = Path(temp.name) / "model"
     fixture = build_fixture_model(model_dir)
     port = free_port()
+    worker_specs = []
+    for worker_id in ("serial", "batched"):
+        worker_config = Path(temp.name) / f"worker-{worker_id}.yaml"
+        worker_config.write_text(
+            "\n".join(
+                [
+                    "model:",
+                    f"  id: {worker_id}",
+                    f"  path: {fixture.path}",
+                    "  device: cpu",
+                    "  dtype: float32",
+                    "  max_model_len: 64",
+                    "transport:",
+                    "  kind: stdio",
+                ]
+            )
+        )
+        worker_specs.append((worker_id, worker_config))
     config = {
         "server": {
             "listen": f"127.0.0.1:{port}",
             "shutdown_grace_ms": 3000,
         },
-        "worker": {
-            "command": [str(worker_path), "serve"],
-            "max_rpc_frame_bytes": 1_048_576,
+        "workers": {
+            f"{worker_id}-worker": {
+                "type": "native",
+                "command": [str(worker_path), "serve", "--config", str(worker_config)],
+                "max_rpc_frame_bytes": 1_048_576,
+            }
+            for worker_id, worker_config in worker_specs
         },
         "models": [
             model_config(
                 "serial",
-                str(fixture.path),
+                "serial-worker",
                 mode="serial",
                 max_active=1,
                 max_waiting=2,
@@ -242,7 +262,7 @@ def main() -> None:
             ),
             model_config(
                 "batched",
-                str(fixture.path),
+                "batched-worker",
                 mode="batched",
                 max_active=3,
                 max_waiting=8,

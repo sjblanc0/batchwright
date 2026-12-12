@@ -2,15 +2,32 @@ server:
   listen: 127.0.0.1:8080
   shutdown_grace_ms: 5000
 
-worker:
-  command: ["python3", "-m", "batchwright_worker", "serve"]
-  max_rpc_frame_bytes: 1048576
+workers:
+  tiny-alpha-worker:
+    type: native
+    command:
+      - python3
+      - -m
+      - batchwright_worker
+      - serve
+      - --config
+      - examples/workers/tiny-alpha.yaml
+    max_rpc_frame_bytes: 1048576
+
+  tiny-beta-worker:
+    type: native
+    command:
+      - python3
+      - -m
+      - batchwright_worker
+      - serve
+      - --config
+      - examples/workers/tiny-beta.yaml
+    max_rpc_frame_bytes: 1048576
 
 models:
   - id: tiny-alpha
-    path: models/tiny-alpha
-    device: cpu
-    dtype: float32
+    worker: tiny-alpha-worker
     max_model_len: 1024
     startup_timeout_ms: 10000
     admission:
@@ -25,9 +42,7 @@ models:
       max_request_output_tokens: 128
 
   - id: tiny-beta
-    path: models/tiny-beta
-    device: cpu
-    dtype: float32
+    worker: tiny-beta-worker
     max_model_len: 1024
     startup_timeout_ms: 10000
     admission:
