@@ -73,16 +73,17 @@ impl Config {
         let mut seen_ids = HashSet::new();
         let mut used_profiles = HashSet::new();
         for model in &mut self.models {
-            model.validate()?;
             if !seen_ids.insert(model.id.clone()) {
                 return Err(validation(format!("duplicate model id: {}", model.id)));
             }
-            if !self.workers.contains_key(&model.worker) {
+            let Some(profile) = self.workers.get(&model.worker) else {
                 return Err(validation(format!(
                     "model {} references unknown worker profile {}",
                     model.id, model.worker
                 )));
-            }
+            };
+            let kind = profile.kind;
+            model.validate(kind)?;
             if !used_profiles.insert(model.worker.clone()) {
                 return Err(validation(format!(
                     "worker profile {} is referenced by more than one model; define one profile per worker",
@@ -145,8 +146,7 @@ pub struct WorkerProfileConfig {
     #[serde(default = "default_max_rpc_frame_bytes")]
     pub max_rpc_frame_bytes: usize,
 
-    // Reserved for the Phase 5 aws-lambda backend. Config accepts the fields so
-    // the public YAML shape is stable, but Phase 4 rejects the type.
+    // Required only for the aws-lambda backend; rejected for native profiles.
     pub function_arn: Option<String>,
     pub region: Option<String>,
     pub qualifier: Option<String>,
@@ -181,6 +181,7 @@ impl WorkerProfileConfig {
                         "worker {name} is native and must not contain aws-lambda fields"
                     )));
                 }
+
                 match (&self.command, &self.endpoint) {
                     (Some(command), None) => {
                         if command.is_empty() || command[0].is_empty() {
@@ -196,6 +197,12 @@ impl WorkerProfileConfig {
                     }
                     (None, Some(endpoint)) => {
                         let endpoint = parse_endpoint(name, endpoint)?;
+                        if endpoint.scheme == EndpointScheme::Https && self.tls.is_none() {
+                            return Err(validation(format!(
+                                "worker {name} https endpoint requires TLS"
+                            )));
+                        }
+
                         if !is_loopback_host(&endpoint.host) {
                             if self.tls.is_none() {
                                 return Err(validation(format!(
@@ -208,6 +215,7 @@ impl WorkerProfileConfig {
                                 )));
                             }
                         }
+
                         if let Some(tls) = &self.tls {
                             tls.validate(name)?;
                         }
@@ -241,9 +249,60 @@ impl WorkerProfileConfig {
                         "worker {name} is aws-lambda and must not contain native fields"
                     )));
                 }
-                return Err(validation(format!(
-                    "worker {name} type aws-lambda is not implemented until Phase 5"
-                )));
+
+                let function_arn = self
+                    .function_arn
+                    .as_deref()
+                    .filter(|value| !value.is_empty())
+                    .ok_or_else(|| {
+                        validation(format!("worker {name} aws-lambda requires function_arn"))
+                    })?;
+                if !function_arn.starts_with("arn:") || function_arn.matches(':').count() < 5 {
+                    return Err(validation(format!(
+                        "worker {name} function_arn is not a valid Lambda ARN"
+                    )));
+                }
+                if self.region.as_deref().is_none_or(str::is_empty) {
+                    return Err(validation(format!(
+                        "worker {name} aws-lambda requires region"
+                    )));
+                }
+                if self.qualifier.as_deref().is_none_or(str::is_empty) {
+                    return Err(validation(format!(
+                        "worker {name} aws-lambda requires qualifier"
+                    )));
+                }
+
+                let invocation_timeout = self.invocation_timeout_ms.ok_or_else(|| {
+                    validation(format!(
+                        "worker {name} aws-lambda requires invocation_timeout_ms"
+                    ))
+                })?;
+                if invocation_timeout == 0 || invocation_timeout > 900_000 {
+                    return Err(validation(format!(
+                        "worker {name} invocation_timeout_ms must be between 1 and 900000"
+                    )));
+                }
+
+                let max_concurrency = self.max_concurrency.ok_or_else(|| {
+                    validation(format!("worker {name} aws-lambda requires max_concurrency"))
+                })?;
+                if max_concurrency == 0 {
+                    return Err(validation(format!(
+                        "worker {name} max_concurrency must be positive"
+                    )));
+                }
+
+                let payload_limit = self.payload_limit_bytes.ok_or_else(|| {
+                    validation(format!(
+                        "worker {name} aws-lambda requires payload_limit_bytes"
+                    ))
+                })?;
+                if payload_limit == 0 || payload_limit > 6 * 1024 * 1024 {
+                    return Err(validation(format!(
+                        "worker {name} payload_limit_bytes must be between 1 and 6291456"
+                    )));
+                }
             }
         }
         Ok(())
@@ -287,8 +346,15 @@ impl TlsClientConfig {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndpointScheme {
+    Tcp,
+    Https,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EndpointConfig {
+    pub scheme: EndpointScheme,
     pub host: String,
     pub port: u16,
 }
@@ -308,14 +374,13 @@ impl WorkerProfileConfig {
 }
 
 fn parse_endpoint(name: &str, endpoint: &str) -> Result<EndpointConfig, ConfigError> {
-    let Some(rest) = endpoint.strip_prefix("tcp://") else {
-        if endpoint.starts_with("https://") {
-            return Err(validation(format!(
-                "worker {name} https endpoints are not supported until Phase 5"
-            )));
-        }
+    let (scheme, rest) = if let Some(rest) = endpoint.strip_prefix("tcp://") {
+        (EndpointScheme::Tcp, rest)
+    } else if let Some(rest) = endpoint.strip_prefix("https://") {
+        (EndpointScheme::Https, rest)
+    } else {
         return Err(validation(format!(
-            "worker {name} endpoint must use tcp://: {endpoint}"
+            "worker {name} endpoint must use tcp:// or https://: {endpoint}"
         )));
     };
     if rest.is_empty()
@@ -349,6 +414,7 @@ fn parse_endpoint(name: &str, endpoint: &str) -> Result<EndpointConfig, ConfigEr
         )));
     }
     Ok(EndpointConfig {
+        scheme,
         host: host.to_owned(),
         port,
     })
@@ -375,7 +441,7 @@ pub struct ModelConfig {
 }
 
 impl ModelConfig {
-    fn validate(&mut self) -> Result<(), ConfigError> {
+    fn validate(&mut self, kind: WorkerType) -> Result<(), ConfigError> {
         if !valid_model_id(&self.id) {
             return Err(validation(format!("invalid model id: {}", self.id)));
         }
@@ -392,8 +458,12 @@ impl ModelConfig {
             )));
         }
         self.admission.validate(&self.id)?;
-        self.scheduler.validate(&self.id, self.max_model_len)?;
-        Ok(())
+        self.scheduler
+            .validate_common(&self.id, self.max_model_len)?;
+        match kind {
+            WorkerType::Native => self.scheduler.validate_native(&self.id),
+            WorkerType::AwsLambda => self.scheduler.validate_lambda(&self.id, self.max_model_len),
+        }
     }
 }
 
@@ -438,13 +508,21 @@ pub enum SchedulerMode {
 pub struct SchedulerConfig {
     pub mode: SchedulerMode,
     pub max_active_sequences: usize,
-    pub max_prefill_tokens_per_iteration: u32,
-    pub max_decode_tokens_per_iteration: u32,
+    pub max_prefill_tokens_per_iteration: Option<u32>,
+    pub max_decode_tokens_per_iteration: Option<u32>,
     pub max_request_output_tokens: u32,
 }
 
 impl SchedulerConfig {
-    fn validate(&self, model_id: &str, max_model_len: u32) -> Result<(), ConfigError> {
+    pub fn prefill_tokens(&self) -> u32 {
+        self.max_prefill_tokens_per_iteration.unwrap_or(1)
+    }
+
+    pub fn decode_tokens(&self) -> u32 {
+        self.max_decode_tokens_per_iteration.unwrap_or(1)
+    }
+
+    fn validate_common(&self, model_id: &str, max_model_len: u32) -> Result<(), ConfigError> {
         match self.mode {
             SchedulerMode::Serial if self.max_active_sequences != 1 => {
                 return Err(validation(format!(
@@ -458,27 +536,69 @@ impl SchedulerConfig {
             }
             _ => {}
         }
-        if self.max_prefill_tokens_per_iteration == 0
-            || self.max_decode_tokens_per_iteration == 0
-            || self.max_request_output_tokens == 0
-        {
+
+        if self.max_request_output_tokens == 0 {
             return Err(validation(format!(
                 "model {model_id} scheduler token budgets must be positive"
             )));
         }
-        if self.max_prefill_tokens_per_iteration > max_model_len {
-            return Err(validation(format!(
-                "model {model_id} max_prefill_tokens_per_iteration exceeds max_model_len"
-            )));
+
+        if let Some(prefill) = self.max_prefill_tokens_per_iteration {
+            if prefill == 0 {
+                return Err(validation(format!(
+                    "model {model_id} max_prefill_tokens_per_iteration must be positive"
+                )));
+            }
+            if prefill > max_model_len {
+                return Err(validation(format!(
+                    "model {model_id} max_prefill_tokens_per_iteration exceeds max_model_len"
+                )));
+            }
         }
-        if self.max_decode_tokens_per_iteration > self.max_active_sequences as u32 {
-            return Err(validation(format!(
-                "model {model_id} max_decode_tokens_per_iteration exceeds max_active_sequences"
-            )));
+
+        if let Some(decode) = self.max_decode_tokens_per_iteration {
+            if decode == 0 {
+                return Err(validation(format!(
+                    "model {model_id} max_decode_tokens_per_iteration must be positive"
+                )));
+            }
+            if decode > self.max_active_sequences as u32 {
+                return Err(validation(format!(
+                    "model {model_id} max_decode_tokens_per_iteration exceeds max_active_sequences"
+                )));
+            }
         }
+
         if self.max_request_output_tokens > max_model_len {
             return Err(validation(format!(
                 "model {model_id} max_request_output_tokens exceeds max_model_len"
+            )));
+        }
+        Ok(())
+    }
+
+    fn validate_native(&self, model_id: &str) -> Result<(), ConfigError> {
+        if self.max_prefill_tokens_per_iteration.is_none()
+            || self.max_decode_tokens_per_iteration.is_none()
+        {
+            return Err(validation(format!(
+                "model {model_id} native scheduler requires prefill and decode token budgets"
+            )));
+        }
+        Ok(())
+    }
+
+    fn validate_lambda(&self, model_id: &str, _max_model_len: u32) -> Result<(), ConfigError> {
+        if self.mode != SchedulerMode::Serial || self.max_active_sequences != 1 {
+            return Err(validation(format!(
+                "model {model_id} aws-lambda requires serial scheduling with max_active_sequences = 1"
+            )));
+        }
+        if self.max_prefill_tokens_per_iteration.is_some()
+            || self.max_decode_tokens_per_iteration.is_some()
+        {
+            return Err(validation(format!(
+                "model {model_id} aws-lambda must not set prefill or decode token budgets"
             )));
         }
         Ok(())
@@ -542,10 +662,14 @@ mod tests {
         let endpoint = parse_endpoint("worker", "tcp://127.0.0.1:7000").unwrap();
         assert_eq!(endpoint.host, "127.0.0.1");
         assert_eq!(endpoint.port, 7000);
+        assert_eq!(endpoint.scheme, EndpointScheme::Tcp);
         assert!(parse_endpoint("worker", "tcp://127.0.0.1").is_err());
         assert!(parse_endpoint("worker", "tcp://127.0.0.1:0").is_err());
         assert!(parse_endpoint("worker", "http://127.0.0.1:7000").is_err());
         assert!(parse_endpoint("worker", "tcp://127.0.0.1:7000/path").is_err());
+        let endpoint = parse_endpoint("worker", "https://worker.internal:443").unwrap();
+        assert_eq!(endpoint.scheme, EndpointScheme::Https);
+        assert_eq!(endpoint.port, 443);
     }
 
     #[test]

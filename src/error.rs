@@ -96,6 +96,15 @@ impl ApiError {
         )
     }
 
+    pub fn unsupported_capability(request_id: String) -> Self {
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "unsupported_capability",
+            "The selected model does not support this request mode.",
+            request_id,
+        )
+    }
+
     pub fn invalid_request(request_id: String) -> Self {
         Self::new(
             StatusCode::UNPROCESSABLE_ENTITY,

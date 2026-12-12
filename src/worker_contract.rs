@@ -18,7 +18,7 @@ pub struct ReadyMetadata {
     pub eos_token_id: Option<i32>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WorkerStatus {
     pub ready: bool,
     pub stopped: bool,

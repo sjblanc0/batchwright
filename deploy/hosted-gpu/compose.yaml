@@ -1,0 +1,32 @@
+services:
+  control-plane:
+    image: ghcr.io/example/batchwright-control-plane:latest
+    command: ["batchwright", "serve", "--config", "/etc/batchwright/batchwright.yaml"]
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./batchwright.yaml:/etc/batchwright/batchwright.yaml:ro
+    depends_on:
+      - gpu-worker
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+
+  gpu-worker:
+    image: ghcr.io/example/batchwright-worker:latest
+    command: ["python", "-m", "batchwright_worker", "serve", "--config", "/etc/batchwright/worker.yaml"]
+    expose:
+      - "7000"
+    volumes:
+      - ./worker.yaml:/etc/batchwright/worker.yaml:ro
+      - /srv/batchwright/models:/models:ro
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

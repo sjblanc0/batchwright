@@ -1,0 +1,37 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Optional non-streaming Batchwright Lambda edge proxy
+
+Parameters:
+  ProxyImageUri:
+    Type: String
+  UpstreamUrl:
+    Type: String
+    Description: HTTPS URL of the Rust Batchwright control plane
+  UpstreamToken:
+    Type: String
+    NoEcho: true
+    Default: ""
+
+Resources:
+  ProxyFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      PackageType: Image
+      ImageUri: !Ref ProxyImageUri
+      Architectures:
+        - x86_64
+      Timeout: 30
+      MemorySize: 512
+      Environment:
+        Variables:
+          BATCHWRIGHT_UPSTREAM_URL: !Ref UpstreamUrl
+          BATCHWRIGHT_UPSTREAM_TOKEN: !Ref UpstreamToken
+      FunctionUrlConfig:
+        AuthType: AWS_IAM
+      Policies:
+        - AWSLambdaBasicExecutionRole
+
+Outputs:
+  FunctionUrl:
+    Value: !GetAtt ProxyFunctionUrl.FunctionUrl

@@ -80,7 +80,7 @@ There is exactly one worker process per loaded model. A worker owns:
 - Batched prefill/decode and per-sequence KV-cache lifecycle
 - Model execution through PyTorch/Transformers and their existing kernels
 
-Workers have no public network listener by default. A local worker communicates over its stdin/stdout pipes; a remote worker listens only on a private TCP/TLS endpoint. Diagnostics go to stderr or the worker log.
+Workers have no public network listener by default. A native worker communicates over stdio or a private TCP/TLS endpoint. A Lambda worker is invoked by the control plane and runs inside AWS's execution environment. Diagnostics go to stderr or the worker log.
 
 ### 3.3 Why one worker per model
 
@@ -125,6 +125,15 @@ workers:
       key_path: /run/secrets/batchwright-client-key.pem
       server_name: worker.internal
 
+  lambda-worker:
+    type: aws-lambda
+    function_arn: arn:aws:lambda:us-east-1:123456789012:function:batchwright-tiny-lambda
+    region: us-east-1
+    qualifier: live
+    invocation_timeout_ms: 30000
+    max_concurrency: 4
+    payload_limit_bytes: 262144
+
 models:
   - id: llama-local
     worker: local-worker
@@ -160,14 +169,16 @@ models:
 Validation rules:
 
 - The file must be valid YAML with a bounded input size. Reject duplicate mapping keys, unknown fields, and invalid types.
-- `workers` is a non-empty map. `type` is `native` or `aws-lambda`; Phase 4 accepts only `native`.
-- A native profile has exactly one of `command` for local stdio or `endpoint` for a private remote worker. The command is executed directly, never through a shell.
+- `workers` is a non-empty map. `type` is `native` or `aws-lambda`.
+- A native profile has exactly one of `command` for local stdio or `endpoint` for a private remote worker. The command is executed directly, never through a shell. `https://` endpoints require TLS.
+- A Lambda profile requires `function_arn`, `region`, `qualifier`, `invocation_timeout_ms`, `max_concurrency`, and `payload_limit_bytes`, and forbids native connection fields.
 - Non-loopback endpoints require TLS and an authentication-token environment variable. Plaintext TCP is limited to loopback tests.
 - `models` is non-empty and every ID is unique. Every model references one worker profile, and every profile is referenced exactly once.
 - IDs match `[a-z0-9][a-z0-9._-]{0,63}` so they are safe for logs and bounded metric labels.
 - Paths, devices, dtypes, cache limits, and listener settings are in the worker-local YAML, not this file. The control plane never reads that file.
 - `serial` requires `max_active_sequences = 1`; `batched` requires a value greater than one.
-- All limits are positive and internally consistent. Ready metadata must match the configured model ID and context limit.
+- Native models require both prefill and decode token budgets. Lambda models use serial scheduling and omit those native-only budgets.
+- All limits are positive and internally consistent. Native ready metadata must match the configured model ID and context limit.
 - A request's prompt plus requested output must fit the selected model's `max_model_len`.
 - Configuration failure prevents startup; there is no partially loaded registry.
 
@@ -338,6 +349,7 @@ Validation:
 - `temperature` is finite and non-negative; zero means greedy decoding.
 - `top_p` is in `(0, 1]`.
 - `seed` is optional. Seeded requests use a worker-side generator local to that request.
+- `stream=true` is accepted only when the selected worker advertises streaming. Lambda-backed models return `unsupported_capability`.
 - Unknown fields are rejected rather than silently ignored.
 - Prompt and output limits are explicit; no silent truncation.
 
@@ -393,6 +405,7 @@ Stable status mapping:
 | `413` | Prompt or requested output exceeds the selected model's limits |
 | `422` | Semantically invalid sampling/request parameters |
 | `429` | Selected model's admission queue is full |
+| `422` | Unsupported request mode, such as streaming on a Lambda-backed model |
 | `503` | Selected model's worker is not ready |
 | `504` | Selected model's queue deadline expired |
 | `500` | Internal error without traceback or prompt content |
@@ -476,3 +489,8 @@ Explicit user action, not a CI requirement:
 - Run serial/batched parity.
 - If multiple real models are configured, run a contention test and report per-model and aggregate results separately.
 
+
+
+## 12. Deployment
+
+See [deployment.md](deployment.md), [hosted-gpu.md](hosted-gpu.md), and [lambda.md](lambda.md) for provider profiles and limits.

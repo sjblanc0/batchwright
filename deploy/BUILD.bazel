@@ -1,0 +1,60 @@
+load("@rules_python//python:py_test.bzl", "py_test")
+
+package(default_visibility = ["//visibility:public"])
+
+filegroup(
+    name = "all_py_sources",
+    srcs = glob(["**/*.py"]),
+)
+
+filegroup(
+    name = "all_files",
+    srcs = glob(["**"]),
+)
+
+py_test(
+    name = "lambda_handler_test",
+    srcs = [
+        "lambda-worker/handler.py",
+        "lambda-worker/tests/test_handler.py",
+    ],
+    main = "lambda-worker/tests/test_handler.py",
+    legacy_create_init = 0,
+    data = [
+        "lambda-worker/worker.yaml",
+    ],
+    deps = [
+        "//python:batchwright_worker",
+    ],
+)
+
+py_test(
+    name = "lambda_proxy_test",
+    srcs = [
+        "lambda-proxy/handler.py",
+        "lambda-proxy/tests/test_proxy.py",
+    ],
+    main = "lambda-proxy/tests/test_proxy.py",
+    legacy_create_init = 0,
+)
+
+py_test(
+    name = "deployment_smoke",
+    srcs = ["smoke/deployment_smoke.py"],
+    main = "smoke/deployment_smoke.py",
+    legacy_create_init = 0,
+    data = [
+        ":all_files",
+        "//:batchwright.example.yaml",
+        "//docs:all",
+    ],
+)
+
+test_suite(
+    name = "smoke",
+    tests = [
+        ":deployment_smoke",
+        ":lambda_handler_test",
+        ":lambda_proxy_test",
+    ],
+)

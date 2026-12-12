@@ -159,7 +159,7 @@ fn non_loopback_endpoint_requires_tls_and_auth() {
 }
 
 #[test]
-fn https_endpoint_is_not_phase_four() {
+fn https_endpoint_requires_tls() {
     let (dir, path) = fixture();
     let yaml = valid_yaml().replace(
         "    command: [\"/bin/true\"]\n",
@@ -170,14 +170,102 @@ fn https_endpoint_is_not_phase_four() {
 }
 
 #[test]
-fn aws_lambda_type_is_rejected_until_phase_five() {
+fn https_endpoint_with_tls_is_accepted() {
+    let (dir, path) = fixture();
+    let yaml = valid_yaml().replace(
+        "    command: [\"/bin/true\"]\n",
+        "    endpoint: https://127.0.0.1:7000\n    tls:\n      ca_path: /tmp/ca.pem\n",
+    );
+    fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+    let config = Config::load(&path).unwrap();
+    assert_eq!(
+        config.workers["worker"].endpoint_config().unwrap().scheme,
+        batchwright::config::EndpointScheme::Https
+    );
+}
+
+fn lambda_yaml() -> String {
+    r#"
+server:
+  listen: 127.0.0.1:0
+  shutdown_grace_ms: 1000
+workers:
+  lambda:
+    type: aws-lambda
+    function_arn: arn:aws:lambda:us-east-1:123456789012:function:test
+    region: us-east-1
+    qualifier: live
+    invocation_timeout_ms: 30000
+    max_concurrency: 4
+    payload_limit_bytes: 262144
+models:
+  - id: alpha
+    worker: lambda
+    max_model_len: 128
+    startup_timeout_ms: 1000
+    admission:
+      max_waiting_requests: 2
+      queue_timeout_ms: 1000
+      client_buffer_capacity: 8
+    scheduler:
+      mode: serial
+      max_active_sequences: 1
+      max_request_output_tokens: 16
+"#
+    .to_string()
+}
+
+#[test]
+fn aws_lambda_profile_is_accepted() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("batchwright.yaml");
+    fs::write(&path, lambda_yaml()).unwrap();
+    let config = Config::load(&path).unwrap();
+    assert_eq!(
+        config.workers["lambda"].kind,
+        batchwright::config::WorkerType::AwsLambda
+    );
+}
+
+#[test]
+fn aws_lambda_rejects_batched_scheduler() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("batchwright.yaml");
+    let yaml = lambda_yaml().replace("mode: serial", "mode: batched");
+    fs::write(&path, yaml).unwrap();
+    assert!(Config::load(&path).is_err());
+}
+
+#[test]
+fn aws_lambda_rejects_prefill_budget() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("batchwright.yaml");
+    let yaml = lambda_yaml().replace(
+        "      max_request_output_tokens: 16",
+        "      max_prefill_tokens_per_iteration: 16\n      max_request_output_tokens: 16",
+    );
+    fs::write(&path, yaml).unwrap();
+    assert!(Config::load(&path).is_err());
+}
+
+#[test]
+fn aws_lambda_requires_function_arn_and_limits() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("batchwright.yaml");
+    let yaml = lambda_yaml().replace(
+        "    function_arn: arn:aws:lambda:us-east-1:123456789012:function:test\n",
+        "",
+    );
+    fs::write(&path, yaml).unwrap();
+    assert!(Config::load(&path).is_err());
+}
+
+#[test]
+fn native_requires_prefill_and_decode_budgets() {
     let (dir, path) = fixture();
     let yaml = valid_yaml()
-        .replace("    type: native\n    command: [\"/bin/true\"]\n", "    type: aws-lambda\n")
-        .replace(
-            "    max_rpc_frame_bytes: 1048576\n",
-            "    function_arn: arn:aws:lambda:us-east-1:123456789012:function:test\n    region: us-east-1\n    qualifier: live\n    invocation_timeout_ms: 30000\n    max_concurrency: 4\n    payload_limit_bytes: 262144\n",
-        );
+        .replace("      max_prefill_tokens_per_iteration: 32\n", "")
+        .replace("      max_decode_tokens_per_iteration: 1\n", "");
     fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
     assert!(Config::load(&path).is_err());
 }

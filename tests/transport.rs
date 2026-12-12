@@ -192,7 +192,10 @@ fn server_config(cert: &std::path::Path, key: &std::path::Path) -> ServerConfig 
         rustls_pemfile::private_key(&mut BufReader::new(File::open(key).unwrap()))
             .unwrap()
             .unwrap();
-    ServerConfig::builder()
+    let provider = tokio_rustls::rustls::crypto::aws_lc_rs::default_provider();
+    ServerConfig::builder_with_provider(Arc::new(provider))
+        .with_safe_default_protocol_versions()
+        .unwrap()
         .with_no_client_auth()
         .with_single_cert(certs, key)
         .unwrap()
