@@ -143,6 +143,7 @@ pub trait Worker: Send + Sync {
     fn capabilities(&self) -> WorkerCapabilities;
     fn status(&self) -> WorkerStatus;
     fn status_receiver(&self) -> watch::Receiver<WorkerStatus>;
+
     async fn generate(&self, request: WorkerRequest) -> Result<WorkerGeneration, WorkerError>;
     async fn cancel(&self, request_id: u64) -> CancelOutcome;
     async fn shutdown(&self, wait: Duration);

@@ -31,6 +31,7 @@ def generate_reference(
     prompt_ids = loaded.tokenizer.encode(request.prompt)
     if not prompt_ids:
         raise GenerationError("empty_prompt", "prompt encoded to zero tokens")
+
     if len(prompt_ids) >= loaded.max_model_len:
         raise GenerationError(
             "context_length_exceeded",
@@ -47,6 +48,7 @@ def generate_reference(
         if cancel_check():
             finish_reason = "cancelled"
             break
+
         if len(prompt_ids) >= loaded.max_model_len:
             finish_reason = "length"
             break

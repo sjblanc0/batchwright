@@ -17,6 +17,7 @@ def build_parser() -> argparse.ArgumentParser:
         version=f"{PROJECT_NAME} {__version__}",
     )
     subparsers = parser.add_subparsers(dest="command")
+
     serve = subparsers.add_parser("serve", help="serve one model over a framed worker transport")
     serve.add_argument(
         "--config",
@@ -24,6 +25,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="worker-local YAML configuration",
     )
+
     return parser
 
 
@@ -68,6 +70,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
 
         assert config.transport.listen is not None
+
         try:
             listener = listen(config.transport.listen, tls=config.transport.tls)
         except (OSError, TransportError) as exc:

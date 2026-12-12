@@ -21,9 +21,11 @@ def _schema_path() -> Path:
             Path.cwd() / "schema" / "batchwright.capnp",
         ]
     )
+
     for candidate in candidates:
         if candidate.is_file():
             return candidate
+
     searched = ", ".join(str(candidate) for candidate in candidates)
     raise FileNotFoundError(f"batchwright.capnp not found; searched: {searched}")
 

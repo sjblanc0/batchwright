@@ -116,6 +116,7 @@ async fn cancellation_produces_one_terminal_event() {
         }
     }
     assert!(matches!(terminal, Some(WorkerEvent::Cancelled { .. })));
+
     assert!(handle.shutdown(Duration::from_secs(2)).await);
 }
 
@@ -137,6 +138,7 @@ async fn worker_crash_marks_unready_and_fails_request() {
         }
     }
     assert!(saw_error);
+
     let status = wait_stopped(&handle, Duration::from_secs(2)).await;
     assert!(status.stopped);
     assert!(!status.ready);
@@ -147,6 +149,7 @@ async fn worker_crash_marks_unready_and_fails_request() {
 async fn malformed_frame_marks_unready() {
     let (spec, _dir) = spec("alpha", &["--malformed-after-ready"]);
     let handle = WorkerHandle::spawn(spec).await;
+
     let status = wait_stopped(&handle, Duration::from_secs(2)).await;
     assert!(status.stopped);
     assert!(status.error.is_some());
@@ -157,6 +160,7 @@ async fn startup_timeout_marks_unready() {
     let (mut spec, _dir) = spec("alpha", &["--ready-delay-ms", "5000"]);
     spec.startup_timeout = Duration::from_millis(100);
     let handle = WorkerHandle::spawn(spec).await;
+
     let status = wait_stopped(&handle, Duration::from_secs(2)).await;
     assert!(status.stopped);
     assert!(status.error.is_some());
@@ -182,6 +186,7 @@ async fn two_workers_shutdown_independently() {
 
     assert!(alpha.shutdown(Duration::from_secs(2)).await);
     assert!(beta.shutdown(Duration::from_secs(2)).await);
+
     assert!(Path::new(&marker).join("alpha.shutdown").exists());
     assert!(Path::new(&marker).join("slow_beta.shutdown").exists());
 }
@@ -238,6 +243,7 @@ async fn remote_worker_over_tcp() {
             ..
         })
     ));
+
     assert!(handle.shutdown(Duration::from_secs(2)).await);
     let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
 }

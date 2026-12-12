@@ -25,6 +25,7 @@ impl BatchwrightWorker {
         } else {
             "tcp"
         };
+
         let handle = WorkerHandle::spawn(spec).await;
         Arc::new(Self {
             handle,
@@ -39,6 +40,7 @@ impl BatchwrightWorker {
         } else {
             "tcp"
         };
+
         let (handle, events) = WorkerHandle::spawn_batched(spec).await;
         Arc::new(Self {
             handle,
@@ -82,6 +84,7 @@ impl Worker for BatchwrightWorker {
 
     async fn generate(&self, request: WorkerRequest) -> Result<WorkerGeneration, WorkerError> {
         let session = self.handle.start_generation(request.params).await?;
+
         Ok(WorkerGeneration {
             request_id: session.worker_request_id,
             events: WorkerEventStream::new(session.events),

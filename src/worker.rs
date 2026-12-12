@@ -122,6 +122,7 @@ impl WorkerHandle {
                         "worker command must be a non-empty argument vector",
                     );
                 };
+
                 let mut command = Command::new(program);
                 command
                     .args(args)
@@ -143,6 +144,7 @@ impl WorkerHandle {
                         );
                     }
                 };
+
                 let Some(stdin) = child.stdin.take() else {
                     return failed_handle(
                         spec,
@@ -154,6 +156,7 @@ impl WorkerHandle {
                         "worker stdin unavailable",
                     );
                 };
+
                 let Some(stdout) = child.stdout.take() else {
                     return failed_handle(
                         spec,
@@ -165,6 +168,7 @@ impl WorkerHandle {
                         "worker stdout unavailable",
                     );
                 };
+
                 let stderr = child.stderr.take();
                 (
                     FrameTransport::new(
@@ -259,6 +263,7 @@ impl WorkerHandle {
             if current.ready || current.stopped {
                 return current;
             }
+
             tokio::select! {
                 _ = &mut deadline => return status_rx.borrow().clone(),
                 changed = status_rx.changed() => {
@@ -280,6 +285,7 @@ impl WorkerHandle {
             if status_rx.borrow().stopped {
                 return true;
             }
+
             tokio::select! {
                 _ = &mut deadline => return status_rx.borrow().stopped,
                 changed = status_rx.changed() => {
@@ -299,6 +305,7 @@ impl WorkerHandle {
         if !status.ready {
             return Err(WorkerError::NotReady);
         }
+
         let Some(command_tx) = self.command_tx.clone() else {
             return Err(WorkerError::Closed);
         };
@@ -352,6 +359,7 @@ impl WorkerHandle {
         let Some(command_tx) = self.batch_sender()? else {
             return Err(WorkerError::Closed);
         };
+
         let frame = build_prefill_frame(
             &self.spec.model_id,
             command_id,
@@ -369,6 +377,7 @@ impl WorkerHandle {
         let Some(command_tx) = self.batch_sender()? else {
             return Err(WorkerError::Closed);
         };
+
         let frame = build_decode_frame(
             &self.spec.model_id,
             command_id,
@@ -398,6 +407,7 @@ impl WorkerHandle {
         let Ok(Some(command_tx)) = self.batch_sender() else {
             return;
         };
+
         if let Ok(frame) = build_cancel_frame(
             &self.spec.model_id,
             sequence_id,
@@ -411,6 +421,7 @@ impl WorkerHandle {
         if !self.status().ready {
             return Err(WorkerError::NotReady);
         }
+
         Ok(self.command_tx.clone())
     }
 }
@@ -431,6 +442,7 @@ fn failed_handle(
         metadata: None,
         error: Some(error.to_owned()),
     });
+
     WorkerHandle {
         spec,
         command_tx: None,
@@ -576,6 +588,7 @@ async fn run_worker(
         } else {
             "worker_unavailable"
         };
+
         fail_pending(&pending, code, &error);
         mark_failed(&status_tx, &error);
         if shutdown_requested {
@@ -591,6 +604,7 @@ async fn run_worker(
     }
 
     let mut established_error = None;
+
     loop {
         let failure = failure_rx.borrow_and_update().clone();
         if let Some(error) = failure {
@@ -657,6 +671,7 @@ async fn wait_for_exit_or_kill(child: &mut Option<Child>, grace: Duration) {
     let Some(child) = child else {
         return;
     };
+
     match timeout(grace, child.wait()).await {
         Ok(Ok(_)) => {}
         _ => {
@@ -693,6 +708,7 @@ async fn reader_task(
     failure_tx: watch::Sender<Option<String>>,
 ) {
     let mut ready_tx = Some(ready_tx);
+
     loop {
         let payload = match read_frame_async(&mut reader, max_rpc_frame_bytes).await {
             Ok(payload) => payload,
@@ -884,6 +900,7 @@ fn parse_inbound(
 async fn read_stderr(stderr: tokio::process::ChildStderr) {
     let mut reader = BufReader::new(stderr);
     let mut line = Vec::new();
+
     loop {
         line.clear();
         match reader.read_until(b'\n', &mut line).await {
@@ -916,11 +933,13 @@ async fn read_frame_async<R: AsyncRead + Unpin>(
     if size == 0 {
         return Err("worker sent an empty frame".into());
     }
+
     if size > max_frame_bytes {
         return Err(format!(
             "worker frame length {size} exceeds maximum {max_frame_bytes}"
         ));
     }
+
     let mut payload = vec![0_u8; size];
     reader
         .read_exact(&mut payload)
@@ -941,6 +960,7 @@ async fn deliver_event(
             .cloned()
             .ok_or_else(|| format!("worker event for unknown request {request_id}"))?
     };
+
     let _ = sender.send(event).await;
     Ok(())
 }
@@ -956,6 +976,7 @@ async fn deliver_terminal_event(
             .remove(&request_id)
             .ok_or_else(|| format!("worker terminal event for unknown request {request_id}"))?
     };
+
     let _ = sender.send(event).await;
     Ok(())
 }
@@ -969,6 +990,7 @@ fn fail_pending(
         let mut pending = pending.lock().expect("worker pending map poisoned");
         std::mem::take(&mut *pending)
     };
+
     for (request_id, sender) in pending {
         let _ = sender.try_send(WorkerEvent::Error {
             request_id,
@@ -1028,6 +1050,7 @@ fn ready_metadata(ready: &schema::ready::Reader<'_>) -> Result<ReadyMetadata, St
     let model_id = text_field(ready.get_model_id(), "worker ready model id")?;
     let device = text_field(ready.get_device(), "worker ready device")?;
     let dtype = text_field(ready.get_dtype(), "worker ready dtype")?;
+
     Ok(ReadyMetadata {
         model_id,
         device,
@@ -1060,6 +1083,7 @@ fn build_hello_frame(spec: &WorkerSpec) -> Result<Vec<u8>, rpc::RpcError> {
         hello.set_dtype("");
         hello.set_max_model_len(spec.max_model_len);
     }
+
     rpc::encode_envelope(&message, spec.max_rpc_frame_bytes)
 }
 
@@ -1085,6 +1109,7 @@ fn build_generate_frame(
         generate.set_has_seed(params.seed.is_some());
         generate.set_seed(params.seed.unwrap_or(0));
     }
+
     rpc::encode_envelope(&message, max_rpc_frame_bytes)
 }
 
@@ -1111,6 +1136,7 @@ fn build_prefill_frame(
         prefill.set_has_seed(params.seed.is_some());
         prefill.set_seed(params.seed.unwrap_or(0));
     }
+
     rpc::encode_envelope(&message, max_rpc_frame_bytes)
 }
 
@@ -1130,10 +1156,12 @@ fn build_decode_frame(
         envelope.set_model_id(model_id);
         let decode = envelope.init_decode();
         let mut ids = decode.init_sequence_ids(sequence_ids.len() as u32);
+
         for (index, sequence_id) in sequence_ids.iter().enumerate() {
             ids.set(index as u32, *sequence_id);
         }
     }
+
     rpc::encode_envelope(&message, max_rpc_frame_bytes)
 }
 
@@ -1153,6 +1181,7 @@ fn build_cancel_frame(
         let mut cancel = envelope.init_cancel();
         cancel.set_sequence_id(request_id);
     }
+
     rpc::encode_envelope(&message, max_rpc_frame_bytes)
 }
 
@@ -1170,5 +1199,6 @@ fn build_shutdown_frame(
         envelope.set_model_id(model_id);
         envelope.init_shutdown();
     }
+
     rpc::encode_envelope(&message, max_rpc_frame_bytes)
 }

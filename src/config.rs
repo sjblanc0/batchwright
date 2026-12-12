@@ -49,6 +49,7 @@ impl Config {
         let bytes = fs::read(path)?;
         let text = String::from_utf8(bytes).map_err(|_| ConfigError::InvalidUtf8)?;
         let mut config: Config = serde_yaml_ng::from_str(&text)?;
+
         config.validate()?;
         Ok(config)
     }
@@ -76,6 +77,7 @@ impl Config {
             if !seen_ids.insert(model.id.clone()) {
                 return Err(validation(format!("duplicate model id: {}", model.id)));
             }
+
             let Some(profile) = self.workers.get(&model.worker) else {
                 return Err(validation(format!(
                     "model {} references unknown worker profile {}",
@@ -84,6 +86,7 @@ impl Config {
             };
             let kind = profile.kind;
             model.validate(kind)?;
+
             if !used_profiles.insert(model.worker.clone()) {
                 return Err(validation(format!(
                     "worker profile {} is referenced by more than one model; define one profile per worker",
@@ -116,6 +119,7 @@ impl ServerConfig {
         self.listen
             .parse::<SocketAddr>()
             .map_err(|_| validation(format!("invalid listen address: {}", self.listen)))?;
+
         if self.shutdown_grace_ms == 0 {
             return Err(validation("server.shutdown_grace_ms must be positive"));
         }
@@ -162,6 +166,7 @@ impl WorkerProfileConfig {
                 "worker {name} max_rpc_frame_bytes must be between 1 and {MAX_RPC_FRAME_BYTES}"
             )));
         }
+
         if self.connect_timeout_ms == 0 || self.request_timeout_ms == 0 {
             return Err(validation(format!(
                 "worker {name} connect_timeout_ms and request_timeout_ms must be positive"
@@ -189,6 +194,7 @@ impl WorkerProfileConfig {
                                 "worker {name} command must be a non-empty argument vector"
                             )));
                         }
+
                         if self.tls.is_some() || self.auth_token_env.is_some() {
                             return Err(validation(format!(
                                 "worker {name} native stdio command must not contain TLS or auth-token settings"
@@ -219,6 +225,7 @@ impl WorkerProfileConfig {
                         if let Some(tls) = &self.tls {
                             tls.validate(name)?;
                         }
+
                         if let Some(env) = &self.auth_token_env {
                             if env.is_empty() {
                                 return Err(validation(format!(
@@ -262,11 +269,13 @@ impl WorkerProfileConfig {
                         "worker {name} function_arn is not a valid Lambda ARN"
                     )));
                 }
+
                 if self.region.as_deref().is_none_or(str::is_empty) {
                     return Err(validation(format!(
                         "worker {name} aws-lambda requires region"
                     )));
                 }
+
                 if self.qualifier.as_deref().is_none_or(str::is_empty) {
                     return Err(validation(format!(
                         "worker {name} aws-lambda requires qualifier"
@@ -325,6 +334,7 @@ impl TlsClientConfig {
                 "worker {name} tls.ca_path must not be empty"
             )));
         }
+
         match (&self.cert_path, &self.key_path) {
             (Some(cert), Some(key))
                 if !cert.as_os_str().is_empty() && !key.as_os_str().is_empty() => {}
@@ -335,6 +345,7 @@ impl TlsClientConfig {
                 )));
             }
         }
+
         if let Some(server_name) = &self.server_name {
             if server_name.is_empty() {
                 return Err(validation(format!(
@@ -383,6 +394,7 @@ fn parse_endpoint(name: &str, endpoint: &str) -> Result<EndpointConfig, ConfigEr
             "worker {name} endpoint must use tcp:// or https://: {endpoint}"
         )));
     };
+
     if rest.is_empty()
         || rest.contains('/')
         || rest.contains('?')
@@ -393,6 +405,7 @@ fn parse_endpoint(name: &str, endpoint: &str) -> Result<EndpointConfig, ConfigEr
             "worker {name} has an invalid endpoint: {endpoint}"
         )));
     }
+
     let Some((host, port)) = rest.rsplit_once(':') else {
         return Err(validation(format!(
             "worker {name} endpoint is missing a port: {endpoint}"
@@ -403,6 +416,7 @@ fn parse_endpoint(name: &str, endpoint: &str) -> Result<EndpointConfig, ConfigEr
             "worker {name} has an invalid endpoint: {endpoint}"
         )));
     }
+
     let port = port.parse::<u16>().map_err(|_| {
         validation(format!(
             "worker {name} endpoint has an invalid port: {endpoint}"
@@ -413,6 +427,7 @@ fn parse_endpoint(name: &str, endpoint: &str) -> Result<EndpointConfig, ConfigEr
             "worker {name} endpoint port must be positive"
         )));
     }
+
     Ok(EndpointConfig {
         scheme,
         host: host.to_owned(),
@@ -424,6 +439,7 @@ fn is_loopback_host(host: &str) -> bool {
     if host == "localhost" {
         return true;
     }
+
     host.parse::<IpAddr>()
         .map(|address| address.is_loopback())
         .unwrap_or(false)
@@ -445,21 +461,26 @@ impl ModelConfig {
         if !valid_model_id(&self.id) {
             return Err(validation(format!("invalid model id: {}", self.id)));
         }
+
         if self.max_model_len == 0 {
             return Err(validation(format!(
                 "model {} max_model_len must be positive",
                 self.id
             )));
         }
+
         if self.startup_timeout_ms == 0 {
             return Err(validation(format!(
                 "model {} startup_timeout_ms must be positive",
                 self.id
             )));
         }
+
         self.admission.validate(&self.id)?;
+
         self.scheduler
             .validate_common(&self.id, self.max_model_len)?;
+
         match kind {
             WorkerType::Native => self.scheduler.validate_native(&self.id),
             WorkerType::AwsLambda => self.scheduler.validate_lambda(&self.id, self.max_model_len),
@@ -482,11 +503,13 @@ impl AdmissionConfig {
                 "model {model_id} admission.max_waiting_requests must be positive"
             )));
         }
+
         if self.queue_timeout_ms == 0 {
             return Err(validation(format!(
                 "model {model_id} admission.queue_timeout_ms must be positive"
             )));
         }
+
         if self.client_buffer_capacity == 0 {
             return Err(validation(format!(
                 "model {model_id} admission.client_buffer_capacity must be positive"
@@ -549,6 +572,7 @@ impl SchedulerConfig {
                     "model {model_id} max_prefill_tokens_per_iteration must be positive"
                 )));
             }
+
             if prefill > max_model_len {
                 return Err(validation(format!(
                     "model {model_id} max_prefill_tokens_per_iteration exceeds max_model_len"
@@ -562,6 +586,7 @@ impl SchedulerConfig {
                     "model {model_id} max_decode_tokens_per_iteration must be positive"
                 )));
             }
+
             if decode > self.max_active_sequences as u32 {
                 return Err(validation(format!(
                     "model {model_id} max_decode_tokens_per_iteration exceeds max_active_sequences"
@@ -574,6 +599,7 @@ impl SchedulerConfig {
                 "model {model_id} max_request_output_tokens exceeds max_model_len"
             )));
         }
+
         Ok(())
     }
 
@@ -585,6 +611,7 @@ impl SchedulerConfig {
                 "model {model_id} native scheduler requires prefill and decode token budgets"
             )));
         }
+
         Ok(())
     }
 
@@ -594,6 +621,7 @@ impl SchedulerConfig {
                 "model {model_id} aws-lambda requires serial scheduling with max_active_sequences = 1"
             )));
         }
+
         if self.max_prefill_tokens_per_iteration.is_some()
             || self.max_decode_tokens_per_iteration.is_some()
         {
@@ -601,6 +629,7 @@ impl SchedulerConfig {
                 "model {model_id} aws-lambda must not set prefill or decode token budgets"
             )));
         }
+
         Ok(())
     }
 }
@@ -610,10 +639,12 @@ fn valid_model_id(id: &str) -> bool {
     if bytes.is_empty() || bytes.len() > 64 {
         return false;
     }
+
     let first = bytes[0];
     if !first.is_ascii_lowercase() && !first.is_ascii_digit() {
         return false;
     }
+
     bytes[1..].iter().all(|byte| {
         byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'.' | b'_' | b'-')
     })
@@ -660,6 +691,7 @@ mod tests {
     #[test]
     fn endpoint_forms() {
         let endpoint = parse_endpoint("worker", "tcp://127.0.0.1:7000").unwrap();
+
         assert_eq!(endpoint.host, "127.0.0.1");
         assert_eq!(endpoint.port, 7000);
         assert_eq!(endpoint.scheme, EndpointScheme::Tcp);

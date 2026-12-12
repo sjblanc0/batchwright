@@ -29,6 +29,7 @@ impl CancelSignal {
         if self.is_cancelled() {
             return;
         }
+
         self.notify.notified().await;
     }
 }
@@ -106,6 +107,7 @@ impl AdmissionQueue {
         if state.waiting.len() >= self.max_waiting {
             return Err(QueueFull);
         }
+
         state.waiting.push_back(job);
         self.metrics.set_waiting(state.waiting.len() as u64);
         self.notify.notify_one();
@@ -114,6 +116,7 @@ impl AdmissionQueue {
 
     pub fn cancel_job(&self, job: &Arc<Job>) {
         job.cancel.cancel();
+
         let mut state = self.state.lock().expect("admission queue poisoned");
         if let Some(position) = state
             .waiting
@@ -136,6 +139,7 @@ impl AdmissionQueue {
                     return job;
                 }
             }
+
             self.notify.notified().await;
         }
     }
@@ -150,6 +154,7 @@ impl AdmissionQueue {
             state.active = None;
             self.metrics.set_active(0);
         }
+
         self.metrics.set_waiting(state.waiting.len() as u64);
     }
 
@@ -173,6 +178,7 @@ impl AdmissionQueue {
     pub fn drain_waiting(&self) -> Vec<Arc<Job>> {
         let mut state = self.state.lock().expect("admission queue poisoned");
         let waiting = state.waiting.drain(..).collect();
+
         self.metrics.set_waiting(0);
         waiting
     }
@@ -231,6 +237,7 @@ mod tests {
         assert!(queue.active_is_some());
 
         queue.submit(second).unwrap();
+
         assert_eq!(queue.submit(third), Err(QueueFull));
         queue.finish_job(&active);
         assert!(!queue.active_is_some());
@@ -242,6 +249,7 @@ mod tests {
         let queue = AdmissionQueue::new(2, metrics.clone());
         let waiting = job("1", metrics);
         queue.submit(waiting.clone()).unwrap();
+
         queue.cancel_job(&waiting);
         assert!(waiting.cancel.is_cancelled());
         assert_eq!(queue.waiting_len(), 0);

@@ -95,6 +95,7 @@ class WorkerServer:
             self._cancel_active()
             self._join_generation()
             self._runtime.close()
+
         if self._io_failed or self._fatal_error:
             exit_code = 1
         return exit_code
@@ -132,12 +133,14 @@ class WorkerServer:
             return False
         hello = envelope.hello
         hello_model_id = str(hello.modelId)
+
         if self._config is not None:
             model_id = self._config.model.model_id
             model_path = self._config.model.path
             device = self._config.model.device
             dtype = self._config.model.dtype
             max_model_len = self._config.model.max_model_len
+
             if hello_model_id != model_id or str(envelope.modelId) != model_id:
                 self._safe_fatal_error(
                     "model_mismatch",
@@ -150,9 +153,11 @@ class WorkerServer:
             device = str(hello.device)
             dtype = str(hello.dtype)
             max_model_len = int(hello.maxModelLen)
+
             if not model_path or not model_id or not device or not dtype or max_model_len <= 0:
                 self._safe_fatal_error("invalid_hello", "hello contains missing or invalid fields")
                 return False
+
             if str(envelope.modelId) != model_id:
                 self._safe_fatal_error("model_mismatch", "envelope and hello model IDs differ")
                 return False
@@ -200,6 +205,7 @@ class WorkerServer:
         if self._model_id is None:
             self._safe_fatal_error("hello_required", "generate arrived before hello")
             return False
+
         if str(envelope.modelId) != self._model_id:
             self._send_error(
                 request_id=int(envelope.requestId),
@@ -256,6 +262,7 @@ class WorkerServer:
         if self._model_id is None:
             self._safe_fatal_error("hello_required", "prefill arrived before hello")
             return False
+
         if str(envelope.modelId) != self._model_id:
             self._send_error(
                 request_id=int(envelope.requestId),
@@ -279,8 +286,10 @@ class WorkerServer:
             top_p=float(request.topP),
             seed=int(request.seed) if request.hasSeed else None,
         )
+
         with self._state_lock:
             serial_active = self._active is not None
+
         if serial_active:
             self._send_error(
                 request_id=generation_request.request_id,
@@ -325,9 +334,11 @@ class WorkerServer:
 
     def _handle_decode(self, envelope: Any) -> bool:
         command_id = int(envelope.requestId)
+
         if self._model_id is None:
             self._safe_fatal_error("hello_required", "decode arrived before hello")
             return False
+
         if str(envelope.modelId) != self._model_id:
             self._send_error(
                 request_id=command_id,
@@ -342,6 +353,7 @@ class WorkerServer:
 
         with self._state_lock:
             serial_active = self._active is not None
+
         if serial_active:
             self._send_error(
                 request_id=command_id,
@@ -355,6 +367,7 @@ class WorkerServer:
             return True
 
         sequence_ids = [int(sequence_id) for sequence_id in envelope.decode.sequenceIds]
+
         try:
             events = self._runtime.decode(sequence_ids)
         except GenerationError as exc:
@@ -397,6 +410,7 @@ class WorkerServer:
 
     def _send_sequence_events(self, events: Any) -> None:
         event_seq = 1
+
         for event in events:
             envelope = new_envelope(
                 request_id=event.request_id,
@@ -405,6 +419,7 @@ class WorkerServer:
                 model_id=self._model_id or "",
             )
             event_seq += 1
+
             if event.kind == "token":
                 token = envelope.init("token")
                 token.tokenId = event.token_id
@@ -426,12 +441,15 @@ class WorkerServer:
                 error.fatal = False
             else:
                 raise RuntimeError(f"unknown sequence event: {event.kind}")
+
             self._send(envelope)
 
     def _handle_cancel(self, envelope: Any) -> None:
         target = int(envelope.cancel.sequenceId) or int(envelope.requestId)
+
         with self._state_lock:
             active = self._active
+
         if active is not None:
             if target in (active.request.request_id, active.request.sequence_id):
                 active.cancel_event.set()
@@ -622,6 +640,7 @@ class WorkerServer:
         thread = self._generation_thread
         if thread is not None and thread.is_alive():
             thread.join(timeout=GENERATION_JOIN_TIMEOUT_SECONDS)
+
         with self._state_lock:
             self._generation_thread = None
 

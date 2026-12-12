@@ -49,7 +49,9 @@ impl LambdaWorker {
             }),
             error: None,
         };
+
         let (status_tx, status_rx) = watch::channel(status);
+
         Arc::new(Self {
             settings,
             invoker,
@@ -131,6 +133,7 @@ impl Worker for LambdaWorker {
         if !self.status().ready {
             return Err(WorkerError::NotReady);
         }
+
         let request_id = self.next_request_id.fetch_add(1, Ordering::Relaxed);
         let params = request.params;
 

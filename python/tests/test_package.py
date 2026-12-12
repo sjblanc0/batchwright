@@ -23,9 +23,11 @@ def test_package_metadata() -> None:
 
 def test_module_version() -> None:
     result = run_module("--version")
+
     assert result.stdout.strip() == "batchwright-worker 0.1.0"
 
 
 def test_module_description() -> None:
     result = run_module()
+
     assert result.stdout.strip() == DESCRIPTION

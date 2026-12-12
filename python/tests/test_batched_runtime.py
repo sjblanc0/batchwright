@@ -11,6 +11,7 @@ from fixtures import FIXTURE_MAX_MODEL_LEN, FIXTURE_MODEL_ID, build_fixture_mode
 
 def loaded_model(directory: str):
     build_fixture_model(directory)
+
     return load_hf_model(
         ModelConfig(
             model_path=directory,
@@ -38,8 +39,10 @@ def request(sequence_id: int, prompt: str, *, max_tokens: int = 5, seed: int | N
 def test_three_sequences_overlap_with_explicit_membership() -> None:
     with tempfile.TemporaryDirectory() as directory:
         model = BatchedModel(loaded_model(directory))
+
         for sequence_id, prompt in [(1, "a"), (2, "bc"), (3, "def")]:
             assert model.prefill(request(sequence_id, prompt))[0].kind == "token"
+
         assert model.active_sequence_ids() == [1, 2, 3]
 
         events = model.decode([3, 1, 2])
@@ -50,6 +53,7 @@ def test_three_sequences_overlap_with_explicit_membership() -> None:
 
         with pytest.raises(GenerationError):
             model.decode([1, 1])
+
         with pytest.raises(GenerationError):
             model.decode([99])
 
@@ -58,12 +62,14 @@ def test_finish_and_cancel_release_capacity() -> None:
     with tempfile.TemporaryDirectory() as directory:
         model = BatchedModel(loaded_model(directory))
         model.prefill(request(1, "a", max_tokens=2))
+
         terminal = model.decode([1])
         assert any(event.kind == "finished" for event in terminal)
         assert model.active_sequence_ids() == []
 
         model.prefill(request(2, "bc", max_tokens=10))
         assert model.active_sequence_ids() == [2]
+
         cancelled = model.cancel(2)
         assert cancelled and cancelled[0].kind == "cancelled"
         assert model.active_sequence_ids() == []
@@ -72,13 +78,16 @@ def test_finish_and_cancel_release_capacity() -> None:
 def test_each_request_has_its_own_seeded_generator() -> None:
     with tempfile.TemporaryDirectory() as directory:
         model = BatchedModel(loaded_model(directory))
+
         first = model.prefill(request(1, "same", seed=42))
         second = model.prefill(request(2, "same", seed=42))
         assert first[0].token_id == second[0].token_id
+
         first_decode = model.decode([1])
         second_decode = model.decode([2])
         first_token = next(event.token_id for event in first_decode if event.kind == "token")
         second_token = next(event.token_id for event in second_decode if event.kind == "token")
         assert first_token == second_token
+
         model.cancel(1)
         model.cancel(2)

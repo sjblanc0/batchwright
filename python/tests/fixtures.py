@@ -27,6 +27,7 @@ def build_byte_tokenizer(model_max_length: int = FIXTURE_MAX_MODEL_LEN) -> PreTr
     tokenizer = Tokenizer(models.BPE(vocab=vocab, merges=[], unk_token="<unk>"))
     tokenizer.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False, use_regex=False)
     tokenizer.decoder = decoders.ByteLevel()
+
     return PreTrainedTokenizerFast(
         tokenizer_object=tokenizer,
         unk_token="<unk>",
@@ -59,9 +60,11 @@ def build_fixture_model(
         pad_token_id=None,
         tie_word_embeddings=False,
     )
+
     torch.manual_seed(1234)
     model = LlamaForCausalLM(config)
     model.save_pretrained(path, safe_serialization=True)
+
     return FixtureModel(path=path, model_id=model_id, max_model_len=max_model_len)
 
 

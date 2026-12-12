@@ -29,6 +29,7 @@ def free_port() -> int:
     sock.bind(("127.0.0.1", 0))
     port = int(sock.getsockname()[1])
     sock.close()
+
     return port
 
 
@@ -76,6 +77,7 @@ def wait_http(port: int, path: str, timeout: float = 60.0) -> tuple[int, dict]:
         except Exception as error:  # noqa: BLE001 - retry startup
             last = error
             time.sleep(0.1)
+
     raise RuntimeError(f"HTTP endpoint {path} did not become available: {last}")
 
 
@@ -93,6 +95,7 @@ def wait_health(port: int, timeout: float = 30.0) -> None:
         except OSError:
             pass
         time.sleep(0.1)
+
     raise RuntimeError("health endpoint did not become available")
 
 
@@ -103,6 +106,7 @@ def wait_ready(port: int, model: str, timeout: float = 60.0) -> None:
         if status == 200:
             return
         time.sleep(0.1)
+
     raise RuntimeError(f"model {model} did not become ready")
 
 
@@ -118,6 +122,7 @@ def sse_tokens(port: int, model: str, prompt: str, max_tokens: int) -> tuple[lis
             "stream": True,
         }
     )
+
     connection.request(
         "POST",
         "/v1/completions",
@@ -129,8 +134,10 @@ def sse_tokens(port: int, model: str, prompt: str, max_tokens: int) -> tuple[lis
         detail = response.read().decode(errors="replace")
         connection.close()
         raise AssertionError(f"SSE request failed: {response.status} {detail}")
+
     token_ids: list[int] = []
     finish_reason: str | None = None
+
     while True:
         line = response.readline()
         if not line:
@@ -165,6 +172,7 @@ def open_sse(port: int, model: str, prompt: str, max_tokens: int):
             "stream": True,
         }
     )
+
     connection.request(
         "POST",
         "/v1/completions",
@@ -176,12 +184,14 @@ def open_sse(port: int, model: str, prompt: str, max_tokens: int):
         detail = response.read().decode(errors="replace")
         connection.close()
         raise AssertionError(f"SSE request failed: {response.status} {detail}")
+
     return connection, response
 
 
 def finish_sse(connection, response) -> tuple[list[int], str | None]:
     token_ids: list[int] = []
     finish_reason: str | None = None
+
     while True:
         line = response.readline()
         if not line:
@@ -209,16 +219,19 @@ def children_of(pid: int) -> list[int]:
         raw = Path(f"/proc/{pid}/task/{pid}/children").read_text()
     except OSError:
         return []
+
     return [int(value) for value in raw.split()]
 
 
 def main() -> None:
     server_path = runfile("src/batchwright")
     worker_path = runfile("python/worker")
+
     temp = tempfile.TemporaryDirectory(prefix="batchwright-batch-smoke-")
     model_dir = Path(temp.name) / "model"
     fixture = build_fixture_model(model_dir)
     port = free_port()
+
     worker_specs = []
     for worker_id in ("serial", "batched"):
         worker_config = Path(temp.name) / f"worker-{worker_id}.yaml"
@@ -237,6 +250,7 @@ def main() -> None:
             )
         )
         worker_specs.append((worker_id, worker_config))
+
     config = {
         "server": {
             "listen": f"127.0.0.1:{port}",
@@ -273,14 +287,17 @@ def main() -> None:
     }
     config_path = Path(temp.name) / "config.json"
     config_path.write_text(json.dumps(config))
+
     log_path = Path(temp.name) / "server.log"
     log = log_path.open("w")
+
     server = subprocess.Popen(
         [str(server_path), "serve", "--config", str(config_path)],
         stdout=subprocess.DEVNULL,
         stderr=log,
         start_new_session=True,
     )
+
     try:
         wait_health(port, timeout=30)
         wait_ready(port, "serial")
@@ -324,6 +341,7 @@ def main() -> None:
         assert first.startswith(b"data: "), first
         dropped_conn.close()
         time.sleep(0.2)
+
         after_tokens, after_finish = sse_tokens(port, "batched", "after-cancel", 2)
         assert len(after_tokens) == 2 and after_finish == "length"
 

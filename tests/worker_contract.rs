@@ -58,6 +58,7 @@ impl Worker for RestrictedWorker {
 #[test]
 fn restricted_worker_rejects_batched_scheduling() {
     let worker: Arc<dyn Worker> = Arc::new(RestrictedWorker::new());
+
     assert_eq!(
         worker
             .capabilities()

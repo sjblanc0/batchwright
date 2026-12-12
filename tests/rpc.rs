@@ -56,6 +56,7 @@ impl Read for ChunkedReader {
         if self.position >= self.data.len() {
             return Ok(0);
         }
+
         let remaining = self.data.len() - self.position;
         let count = remaining.min(buffer.len()).min(self.chunk_size);
         buffer[..count].copy_from_slice(&self.data[self.position..self.position + count]);
@@ -106,6 +107,7 @@ fn fragmented_and_coalesced_frames_are_read() {
 #[test]
 fn empty_frame_is_rejected() {
     let error = read_frame(&mut Cursor::new([0u8; 4]), DEFAULT_MAX_FRAME_BYTES).unwrap_err();
+
     assert!(matches!(error, RpcError::EmptyFrame));
 }
 
@@ -117,6 +119,7 @@ fn oversized_frame_is_rejected_before_body_read() {
     bytes.extend_from_slice(&[1, 2, 3]);
 
     let error = read_frame(&mut Cursor::new(bytes), DEFAULT_MAX_FRAME_BYTES).unwrap_err();
+
     assert!(matches!(error, RpcError::FrameTooLarge { .. }));
 }
 
@@ -130,6 +133,7 @@ fn oversized_write_is_rejected() {
         DEFAULT_MAX_FRAME_BYTES,
     )
     .unwrap_err();
+
     assert!(matches!(error, RpcError::FrameTooLarge { .. }));
 }
 
@@ -139,6 +143,7 @@ fn truncated_frame_is_rejected() {
     bytes.extend_from_slice(&[1, 2, 3]);
 
     let error = read_frame(&mut Cursor::new(bytes), DEFAULT_MAX_FRAME_BYTES).unwrap_err();
+
     assert!(matches!(error, RpcError::Io(_)));
 }
 
@@ -151,6 +156,7 @@ fn unsupported_version_is_rejected() {
         DEFAULT_MAX_FRAME_BYTES,
         Some("fixture-model"),
     ));
+
     assert!(matches!(error, RpcError::UnsupportedVersion(_)));
 }
 
@@ -163,6 +169,7 @@ fn model_id_mismatch_is_rejected() {
         DEFAULT_MAX_FRAME_BYTES,
         Some("other-model"),
     ));
+
     assert!(matches!(error, RpcError::ModelMismatch { .. }));
 }
 
@@ -176,6 +183,7 @@ fn malformed_payload_is_rejected() {
         DEFAULT_MAX_FRAME_BYTES,
         None,
     ));
+
     assert!(matches!(error, RpcError::Capnp(_)));
 }
 

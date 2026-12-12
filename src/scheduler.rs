@@ -105,6 +105,7 @@ async fn run_job(
 
     let mut cancel_sent = false;
     let mut shutdown_requested = false;
+
     loop {
         tokio::select! {
             event = session.events.recv() => {
@@ -321,6 +322,7 @@ async fn run_batched(model: Arc<ModelRuntime>, mut shutdown_rx: watch::Receiver<
         if selected.is_empty() {
             continue;
         }
+
         let command_id = state.next_decode_id;
         state.next_decode_id = state.next_decode_id.wrapping_add(1);
         model.metrics.record_batch_size(selected.len() as u64);
@@ -349,6 +351,7 @@ async fn run_batched(model: Arc<ModelRuntime>, mut shutdown_rx: watch::Receiver<
                 state.decode_order.push_back(sequence_id);
             }
         }
+
         match outcome {
             StepOutcome::Continue => {}
             StepOutcome::Shutdown | StepOutcome::Failed => {
@@ -437,8 +440,10 @@ async fn admit_and_prefill(
             fail_job(&job, "worker_unavailable").await;
             continue;
         }
+
         let outcome = await_step(model, state, events, status_rx, shutdown_rx, sequence_id).await;
         model.metrics.observe_prefill_duration(started.elapsed());
+
         match outcome {
             StepOutcome::Continue => {}
             StepOutcome::Shutdown | StepOutcome::Failed => return false,
@@ -456,6 +461,7 @@ async fn await_step(
     command_id: u64,
 ) -> StepOutcome {
     let mut ticker = tokio::time::interval(Duration::from_millis(10));
+
     loop {
         if *shutdown_rx.borrow() {
             cancel_all_active(model, state).await;
@@ -574,6 +580,7 @@ async fn await_step(
 fn select_decode_ids(state: &mut BatchState, max: usize) -> Vec<u64> {
     let mut selected = Vec::with_capacity(max);
     let attempts = state.decode_order.len();
+
     for _ in 0..attempts {
         if selected.len() >= max {
             break;
@@ -585,6 +592,7 @@ fn select_decode_ids(state: &mut BatchState, max: usize) -> Vec<u64> {
             selected.push(sequence_id);
         }
     }
+
     if selected.len() < max {
         for sequence_id in state.active.keys() {
             if selected.len() >= max {
@@ -605,6 +613,7 @@ async fn cancel_signalled(model: &ModelRuntime, state: &mut BatchState) {
         .filter(|(_, active)| active.job.cancel.is_cancelled())
         .map(|(sequence_id, _)| *sequence_id)
         .collect();
+
     for sequence_id in cancelled {
         cancel_active(model, state, sequence_id).await;
     }
@@ -614,11 +623,14 @@ async fn cancel_active(model: &ModelRuntime, state: &mut BatchState, sequence_id
     let Some(active) = state.active.remove(&sequence_id) else {
         return;
     };
+
     state.decode_order.retain(|id| *id != sequence_id);
     model.metrics.set_active(state.active.len() as u64);
+
     if let Some(stateful) = model.stateful_worker.as_ref() {
         let _ = stateful.cancel_sequence(sequence_id).await;
     }
+
     model.metrics.record_outcome("cancelled");
     model.metrics.record_cancellation();
     model
@@ -648,6 +660,7 @@ async fn fail_all_active(model: &ModelRuntime, state: &mut BatchState, code: &st
     let active: Vec<ActiveBatchJob> = std::mem::take(&mut state.active).into_values().collect();
     state.decode_order.clear();
     model.metrics.set_active(0);
+
     for active in active {
         model.metrics.record_outcome("error");
         model.metrics.record_error(code);
@@ -661,6 +674,7 @@ async fn fail_all_active(model: &ModelRuntime, state: &mut BatchState, code: &st
 async fn fail_job(job: &Job, code: &str) {
     job.metrics.record_outcome("error");
     job.metrics.record_error(code);
+
     send_terminal(
         job,
         JobEvent::Error {

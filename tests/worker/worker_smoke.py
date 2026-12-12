@@ -103,6 +103,7 @@ def read_event(process: subprocess.Popen[bytes], timeout: float = READ_TIMEOUT_S
     if process.stdout is None:
         raise RuntimeError("worker stdout is unavailable")
     readable, _, _ = select.select([process.stdout], [], [], timeout)
+
     if not readable:
         raise TimeoutError("timed out waiting for worker event")
     with rpc.read_envelope(process.stdout) as envelope:
@@ -112,6 +113,7 @@ def read_event(process: subprocess.Popen[bytes], timeout: float = READ_TIMEOUT_S
 def send(process: subprocess.Popen[bytes], envelope) -> None:
     if process.stdin is None:
         raise RuntimeError("worker stdin is unavailable")
+
     rpc.write_envelope(process.stdin, envelope)
 
 
@@ -173,6 +175,7 @@ def read_terminal(
     request_id: int,
 ) -> tuple[list[Event], Event]:
     events: list[Event] = []
+
     while True:
         event = read_event(process)
         if event.request_id != request_id:
@@ -202,6 +205,7 @@ def read_terminal(
 def run(worker_bin: str | None = None) -> None:
     with tempfile.TemporaryDirectory(prefix="batchwright-worker-smoke-") as directory:
         fixture = build_fixture_model(directory)
+
         worker_config = Path(directory) / "worker.yaml"
         worker_config.write_text(
             "\n".join(
@@ -217,6 +221,7 @@ def run(worker_bin: str | None = None) -> None:
                 ]
             )
         )
+
         worker_command = (
             [worker_bin, "serve", "--config", str(worker_config)]
             if worker_bin is not None
@@ -229,6 +234,7 @@ def run(worker_bin: str | None = None) -> None:
                 str(worker_config),
             ]
         )
+
         process = subprocess.Popen(
             worker_command,
             cwd=ROOT,
@@ -283,6 +289,7 @@ def run(worker_bin: str | None = None) -> None:
                 raise AssertionError(
                     f"expected model_mismatch, got {mismatch.kind}/{mismatch.code}"
                 )
+
             if mismatch.fatal:
                 raise AssertionError("model mismatch should not be fatal")
 
@@ -307,6 +314,7 @@ def run(worker_bin: str | None = None) -> None:
             bye = read_event(process)
             if bye.kind != "bye":
                 raise AssertionError(f"expected bye, got {bye.kind}")
+
             if process.wait(timeout=30) != 0:
                 raise AssertionError("worker exited nonzero")
         finally:
@@ -317,6 +325,7 @@ def run(worker_bin: str | None = None) -> None:
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait(timeout=5)
+
             stderr = b""
             if process.stderr is not None:
                 stderr = process.stderr.read()
@@ -327,8 +336,11 @@ def run(worker_bin: str | None = None) -> None:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--worker-bin", help="Bazel-built worker executable")
+
     args = parser.parse_args(argv)
+
     run(args.worker_bin)
+
     print("worker-smoke: ok")
 
 

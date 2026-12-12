@@ -46,6 +46,7 @@ pub fn read_frame<R: Read>(reader: &mut R, max_frame_bytes: usize) -> Result<Vec
     if size == 0 {
         return Err(RpcError::EmptyFrame);
     }
+
     if size > max_frame_bytes {
         return Err(RpcError::FrameTooLarge {
             size,
@@ -67,6 +68,7 @@ pub fn write_frame<W: Write>(
     if payload.is_empty() {
         return Err(RpcError::EmptyFrame);
     }
+
     if payload.len() > max_frame_bytes {
         return Err(RpcError::FrameTooLarge {
             size: payload.len(),
@@ -169,7 +171,9 @@ mod tests {
         let payload = b"hello";
         let mut encoded = Vec::new();
         write_frame(&mut encoded, payload, DEFAULT_MAX_FRAME_BYTES).unwrap();
+
         assert_eq!(&encoded[..4], &(payload.len() as u32).to_be_bytes());
+
         let decoded = read_frame(&mut Cursor::new(encoded), DEFAULT_MAX_FRAME_BYTES).unwrap();
         assert_eq!(decoded, payload);
     }

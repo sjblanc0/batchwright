@@ -57,6 +57,7 @@ impl ApiError {
                 "The request failed.",
             ),
         };
+
         Self::new(status, stable_code, message, request_id)
     }
 

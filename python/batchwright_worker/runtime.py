@@ -112,6 +112,7 @@ class ReferenceRuntime:
 
         if self._loaded is None:
             raise GenerationError("not_ready", "model is not loaded")
+
         if request.model_id != self._metadata.model_id:
             raise GenerationError("model_mismatch", "request model ID does not match")
 

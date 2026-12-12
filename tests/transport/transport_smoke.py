@@ -54,8 +54,10 @@ def worker_config(
         "transport:",
         f"  kind: {transport}",
     ]
+
     if listen is not None:
         lines.append(f"  listen: {listen}")
+
     if tls:
         cert = directory / "cert.pem"
         key = directory / "key.pem"
@@ -88,21 +90,26 @@ def worker_config(
                 f"    key_path: {key}",
             ]
         )
+
     if auth:
         lines.append("  auth_token_env: WORKER_TOKEN")
+
     path = directory / "worker.yaml"
     path.write_text("\n".join(lines) + "\n")
+
     return path
 
 
 def hello(fixture, model_id: str | None = None) -> Any:
     envelope = rpc.new_envelope(model_id=model_id or fixture.model_id)
+
     payload = envelope.init("hello")
     payload.modelId = model_id or fixture.model_id
     payload.modelPath = ""
     payload.device = ""
     payload.dtype = ""
     payload.maxModelLen = fixture.max_model_len
+
     return envelope
 
 
@@ -112,12 +119,14 @@ def generate(fixture, request_id: int) -> Any:
         sequence_id=request_id,
         model_id=fixture.model_id,
     )
+
     payload = envelope.init("generate")
     payload.prompt = "Hello"
     payload.maxTokens = 3
     payload.temperature = 0.0
     payload.topP = 1.0
     payload.hasSeed = False
+
     return envelope
 
 
@@ -127,6 +136,7 @@ def send(transport: FrameTransport, envelope: Any) -> None:
 
 def read_until_terminal(transport: FrameTransport, request_id: int) -> list[str]:
     kinds: list[str] = []
+
     while True:
         with rpc.read_envelope_payload(transport.read_frame()) as envelope:
             if int(envelope.requestId) != request_id:
@@ -155,28 +165,35 @@ def exercise(transport: FrameTransport, fixture) -> None:
     with rpc.read_envelope_payload(transport.read_frame()) as ready:
         assert ready.which() == "ready"
         assert str(ready.ready.modelId) == fixture.model_id
+
     send(transport, generate(fixture, 1))
     kinds = read_until_terminal(transport, 1)
+
     assert kinds[-1] == "finished", kinds
     assert any(kind == "token" for kind in kinds), kinds
 
 
 def stdio_case(directory: Path, fixture) -> None:
     config = worker_config(directory, fixture, transport="stdio")
+
     process = start_worker(config)
     assert process.stdin is not None and process.stdout is not None
+
     transport = StdioTransport(process.stdout, process.stdin)
+
     try:
         exercise(transport, fixture)
     finally:
         envelope = rpc.new_envelope()
         envelope.init("shutdown")
+
         send(transport, envelope)
         process.wait(timeout=30)
 
 
 def tcp_case(directory: Path, fixture, *, tls: bool, auth: bool) -> None:
     port = free_port()
+
     config = worker_config(
         directory,
         fixture,
@@ -186,15 +203,19 @@ def tcp_case(directory: Path, fixture, *, tls: bool, auth: bool) -> None:
         auth=auth,
     )
     env = {"WORKER_TOKEN": "secret"} if auth else None
+
     process = start_worker(config, env)
+
     tls_section = None
     if tls:
         cert = directory / "cert.pem"
         key = directory / "key.pem"
         tls_section = TlsSection(cert_path=str(cert), key_path=str(key), client_ca_path=str(cert))
+
     try:
         deadline = time.monotonic() + 20
         last_error: Exception | None = None
+
         while time.monotonic() < deadline:
             try:
                 transport = TcpTransport.connect(
@@ -209,6 +230,7 @@ def tcp_case(directory: Path, fixture, *, tls: bool, auth: bool) -> None:
                 time.sleep(0.1)
         else:
             raise TimeoutError(f"worker listener did not start: {last_error}")
+
         try:
             exercise(transport, fixture)
         finally:
@@ -216,6 +238,7 @@ def tcp_case(directory: Path, fixture, *, tls: bool, auth: bool) -> None:
             envelope.init("shutdown")
             send(transport, envelope)
             transport.close()
+
         process.wait(timeout=30)
     finally:
         if process.poll() is None:
@@ -225,7 +248,9 @@ def tcp_case(directory: Path, fixture, *, tls: bool, auth: bool) -> None:
 def main() -> None:
     with tempfile.TemporaryDirectory(prefix="batchwright-transport-smoke-") as directory:
         fixture = build_fixture_model(Path(directory) / "model")
+
         base = Path(directory)
+
         stdio_case(base / "stdio", fixture)
         tcp_case(base / "tcp", fixture, tls=False, auth=True)
         tcp_case(base / "tls", fixture, tls=True, auth=True)

@@ -10,6 +10,7 @@ import torch
 def validate_sampling(temperature: float, top_p: float) -> None:
     if not math.isfinite(temperature) or temperature < 0:
         raise ValueError("temperature must be finite and non-negative")
+
     if not math.isfinite(top_p) or not 0 < top_p <= 1:
         raise ValueError("top_p must be finite and in (0, 1]")
 
@@ -31,6 +32,7 @@ def sample_token(
     """Select one vocabulary token from a one-dimensional logits tensor."""
     if logits.ndim != 1:
         raise ValueError("logits must be one-dimensional")
+
     validate_sampling(temperature, top_p)
 
     values = logits.detach().to(device=logits.device, dtype=torch.float32)

@@ -45,6 +45,7 @@ class ProtocolError(RpcError):
 def _read_exact(stream: BinaryIO, size: int) -> bytes:
     chunks: list[bytes] = []
     remaining = size
+
     while remaining:
         chunk = stream.read(remaining)
         if not chunk:
@@ -53,6 +54,7 @@ def _read_exact(stream: BinaryIO, size: int) -> bytes:
             raise ProtocolError("stream ended inside a frame")
         chunks.append(chunk)
         remaining -= len(chunk)
+
     return b"".join(chunks)
 
 
@@ -66,6 +68,7 @@ def read_frame(stream: BinaryIO, max_frame_bytes: int = DEFAULT_MAX_FRAME_BYTES)
     size = int.from_bytes(length_bytes, "big")
     if size == 0:
         raise EmptyFrame("zero-length frame")
+
     if size > max_frame_bytes:
         raise FrameTooLarge(f"frame length {size} exceeds maximum {max_frame_bytes}")
 
@@ -80,6 +83,7 @@ def write_frame(
     """Write one length-prefixed frame to a binary stream."""
     if not payload:
         raise EmptyFrame("zero-length frame")
+
     if len(payload) > max_frame_bytes:
         raise FrameTooLarge(f"frame length {len(payload)} exceeds maximum {max_frame_bytes}")
 
@@ -130,6 +134,7 @@ def read_envelope_payload(
     try:
         if envelope.version != PROTOCOL_VERSION:
             raise UnsupportedVersion(f"unsupported protocol version {envelope.version}")
+
         if expected_model_id is not None and envelope.modelId != expected_model_id:
             raise ModelMismatch(
                 f"model ID mismatch: expected {expected_model_id!r}, received {envelope.modelId!r}"
@@ -158,6 +163,8 @@ def encode_envelope(envelope: Any, max_frame_bytes: int = DEFAULT_MAX_FRAME_BYTE
     payload = envelope.to_bytes()
     if not payload:
         raise EmptyFrame("zero-length frame")
+
     if len(payload) > max_frame_bytes:
         raise FrameTooLarge(f"frame length {len(payload)} exceeds maximum {max_frame_bytes}")
+
     return len(payload).to_bytes(4, "big") + payload

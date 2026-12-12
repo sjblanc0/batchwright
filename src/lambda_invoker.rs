@@ -27,6 +27,7 @@ pub enum LambdaInvokeError {
     Timeout,
     #[error("Lambda invocation failed: {0}")]
     Service(String),
+
     #[error("Lambda returned a function error: {0}")]
     Function(String),
     #[error("Lambda returned an empty response")]
