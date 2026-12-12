@@ -48,6 +48,20 @@ rust_test(
 )
 
 rust_test(
+    name = "worker_lambda_test",
+    srcs = ["worker_lambda.rs"],
+    edition = "2021",
+    proc_macro_deps = [
+        "@crates//:async-trait",
+    ],
+    deps = [
+        "//src:batchwright_lib",
+        "@crates//:serde_json",
+        "@crates//:tokio",
+    ],
+)
+
+rust_test(
     name = "worker_contract_test",
     srcs = ["worker_contract.rs"],
     edition = "2021",

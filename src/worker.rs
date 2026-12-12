@@ -484,6 +484,7 @@ async fn run_worker(
             return;
         }
     };
+
     if command_tx.send(hello).await.is_err() {
         fail_pending(
             &pending,
@@ -674,6 +675,7 @@ async fn writer_task(
             let _ = failure_tx.send(Some(format!("worker transport write failed: {error}")));
             return;
         }
+
         if let Err(error) = writer.flush().await {
             let _ = failure_tx.send(Some(format!("worker transport flush failed: {error}")));
             return;

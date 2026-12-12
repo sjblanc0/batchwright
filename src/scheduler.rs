@@ -87,6 +87,7 @@ async fn run_job(
         top_p: job.top_p,
         seed: job.seed,
     };
+
     let session = match model.worker.generate(WorkerRequest { params }).await {
         Ok(session) => session,
         Err(_) => {
@@ -128,6 +129,7 @@ async fn run_job(
                         model.queue.finish_job(&job);
                         return !shutdown_requested;
                     }
+
                     Some(WorkerEvent::Cancelled { reason, prompt_tokens, completion_tokens, .. }) => {
                         job.metrics.record_outcome("cancelled");
                         job.metrics.record_tokens(prompt_tokens, completion_tokens);
@@ -140,6 +142,7 @@ async fn run_job(
                         model.queue.finish_job(&job);
                         return !shutdown_requested;
                     }
+
                     Some(WorkerEvent::Error { code, message, fatal, .. }) => {
                         job.metrics.record_outcome("error");
                         job.metrics.record_error(&code);
@@ -148,7 +151,9 @@ async fn run_job(
                         model.queue.finish_job(&job);
                         return !shutdown_requested;
                     }
+
                     Some(WorkerEvent::StepDone { .. }) => {}
+
                     None => {
                         send_error(&job, "worker_unavailable", "The selected model is not ready.");
                         job.metrics.record_outcome("error");
@@ -311,11 +316,7 @@ async fn run_batched(model: Arc<ModelRuntime>, mut shutdown_rx: watch::Receiver<
             continue;
         }
 
-        let max_decode = model
-            .config
-            .scheduler
-            .max_decode_tokens_per_iteration
-            .max(1) as usize;
+        let max_decode = model.config.scheduler.decode_tokens().max(1) as usize;
         let selected = select_decode_ids(&mut state, max_decode);
         if selected.is_empty() {
             continue;
@@ -366,7 +367,7 @@ async fn admit_and_prefill(
     shutdown_rx: &mut watch::Receiver<bool>,
 ) -> bool {
     let max_active = model.config.scheduler.max_active_sequences.max(1);
-    let max_prefill = model.config.scheduler.max_prefill_tokens_per_iteration as usize;
+    let max_prefill = model.config.scheduler.prefill_tokens() as usize;
     let mut used = 0_usize;
 
     while state.active.len() < max_active {

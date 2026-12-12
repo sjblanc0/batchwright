@@ -2,7 +2,7 @@
 
 A single-node, multi-model inference server with YAML-defined model registries, per-request model routing, bounded admission, custom scheduling, streaming, cancellation, and observability. Model execution uses PyTorch and existing kernels; the serving path is the project.
 
-**Status:** Phases 0-3 are complete. Phase 4 worker abstraction and portable stdio/TCP/TLS transports are implemented on the Phase 4 branch and pass the full local Bazel suite. Bazel is the canonical build and test system. Benchmarks, demo, and full-system integration tests are not implemented yet.
+**Status:** Phases 0-4 are complete. Phase 5 adds the request-scoped AWS Lambda worker, native HTTPS endpoints, and deployment adapters on the Phase 5 branch. Bazel is the canonical build and test system. Benchmarks, demo, and full-system integration tests are not implemented yet.
 
 - [Design overview](docs/design.md)
 
@@ -39,12 +39,13 @@ bazel test //tests/worker:smoke
 bazel test //tests/server:smoke
 bazel test //tests/batch:smoke
 bazel test //tests:transport-smoke
+bazel test //deploy:smoke
 bazel test //...
 ```
 
-Do not install project toolchains on the host. GitHub Actions builds the same dev-container image and runs separate named checks: `build`, `formatting`, `lint`, `unit-tests`, `worker-smoke`, `serve-smoke`, `batch-smoke`, `transport-smoke`, later phase-specific smoke checks, and `integration-tests`. CI remains offline after dependency installation and uses no model downloads or GPU.
+Do not install project toolchains on the host. GitHub Actions builds the same dev-container image and runs separate named checks: `build`, `formatting`, `lint`, `unit-tests`, `worker-smoke`, `serve-smoke`, `batch-smoke`, `transport-smoke`, `hosted-adapter-smoke`, later phase-specific smoke checks, and `integration-tests`. CI remains offline after dependency installation and uses no model downloads or GPU.
 
-The worker smoke check builds a tiny local Hugging Face fixture model and exercises the real worker over framed Cap'n Proto RPC. The server smoke check starts the real Rust server with two scripted workers and verifies routing, readiness, streaming, queue isolation, crash isolation, and clean shutdown. The batch smoke check starts two real Python workers with generated Hugging Face fixtures and verifies cached serial and batched parity, same-model overlap, retirement, cancellation, and worker-failure isolation. The transport smoke check starts the real worker over stdio, loopback TCP with authentication, and loopback TLS.
+The worker smoke check builds a tiny local Hugging Face fixture model and exercises the real worker over framed Cap'n Proto RPC. The server smoke check starts the real Rust server with two scripted workers and verifies routing, readiness, streaming, queue isolation, crash isolation, and clean shutdown. The batch smoke check starts two real Python workers with generated Hugging Face fixtures and verifies cached serial and batched parity, same-model overlap, retirement, cancellation, and worker-failure isolation. The transport smoke check starts the real worker over stdio, loopback TCP with authentication, and loopback TLS. The hosted-adapter smoke check validates Lambda handler/proxy tests and deployment manifests offline.
 
 ## Planned later phases
 
@@ -61,6 +62,9 @@ Real-model serving and benchmarks will require explicitly configured local model
 
 ## Documentation
 
+- [Deployment profiles](docs/deployment.md)
+- [Hosted GPU](docs/hosted-gpu.md)
+- [AWS Lambda](docs/lambda.md)
 - [Worker transports](docs/transports.md)
 - [System overview](docs/images/system-overview.svg)
 - [Request lifecycle](docs/images/request-lifecycle.svg)

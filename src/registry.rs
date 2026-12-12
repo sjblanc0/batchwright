@@ -7,12 +7,14 @@ use futures_util::future::join_all;
 use tokio::sync::watch;
 
 use crate::admission::AdmissionQueue;
-use crate::config::{Config, ModelConfig, SchedulerMode};
+use crate::config::{Config, ModelConfig, SchedulerMode, WorkerType};
+use crate::lambda_invoker::AwsSdkLambdaInvoker;
 use crate::metrics::{Metrics, ModelMetrics};
 use crate::router::{PublicModel, RoutableModel, Router};
 use crate::scheduler;
 use crate::worker::{RemoteWorkerSpec, WorkerSpec, WorkerStatus};
 use crate::worker_contract::{StatefulWorker, Worker};
+use crate::worker_lambda::{LambdaWorker, LambdaWorkerSettings};
 use crate::worker_native::BatchwrightWorker;
 
 pub struct ModelRuntime {
@@ -74,35 +76,114 @@ impl ModelRegistry {
                 .workers
                 .get(&model.worker)
                 .expect("validated worker profile");
-            let endpoint = profile.endpoint_config().map(|endpoint| RemoteWorkerSpec {
-                host: endpoint.host,
-                port: endpoint.port,
-                connect_timeout: Duration::from_millis(profile.connect_timeout_ms),
-                auth_token: profile.auth_token_from_env(),
-                tls: profile.tls.clone(),
-            });
-            let spec = WorkerSpec {
-                command: profile.command.clone(),
-                endpoint,
-                model_id: model.id.clone(),
-                max_model_len: model.max_model_len,
-                startup_timeout: Duration::from_millis(model.startup_timeout_ms),
-                shutdown_grace: Duration::from_millis(config.server.shutdown_grace_ms),
-                max_rpc_frame_bytes: profile.max_rpc_frame_bytes,
-                event_buffer_capacity: model.admission.client_buffer_capacity,
-            };
+
             let queue = Arc::new(AdmissionQueue::new(
                 model.admission.max_waiting_requests,
                 model_metrics.clone(),
             ));
-            let runtime = match model.scheduler.mode {
-                SchedulerMode::Serial => {
-                    let worker = BatchwrightWorker::spawn(spec).await;
+            let runtime = match profile.kind {
+                WorkerType::Native => {
+                    let endpoint = profile.endpoint_config().map(|endpoint| RemoteWorkerSpec {
+                        host: endpoint.host,
+                        port: endpoint.port,
+                        connect_timeout: Duration::from_millis(profile.connect_timeout_ms),
+                        auth_token: profile.auth_token_from_env(),
+                        tls: profile.tls.clone(),
+                    });
+
+                    let spec = WorkerSpec {
+                        command: profile.command.clone(),
+                        endpoint,
+                        model_id: model.id.clone(),
+                        max_model_len: model.max_model_len,
+                        startup_timeout: Duration::from_millis(model.startup_timeout_ms),
+                        shutdown_grace: Duration::from_millis(config.server.shutdown_grace_ms),
+                        max_rpc_frame_bytes: profile.max_rpc_frame_bytes,
+                        event_buffer_capacity: model.admission.client_buffer_capacity,
+                    };
+
+                    match model.scheduler.mode {
+                        SchedulerMode::Serial => {
+                            let worker = BatchwrightWorker::spawn(spec).await;
+                            let capabilities = worker.capabilities();
+                            capabilities
+                                .validate_scheduler(model.scheduler.mode)
+                                .map_err(|_| DuplicateModelError)?;
+                            spawn_status_watcher(worker.clone(), model_metrics.clone());
+
+                            let backend: Arc<dyn Worker> = worker;
+                            let runtime = Arc::new(ModelRuntime {
+                                config: model.clone(),
+                                worker: backend,
+                                stateful_worker: None,
+                                queue,
+                                metrics: model_metrics,
+                            });
+                            scheduler::spawn(runtime.clone(), shutdown_rx.clone());
+                            runtime
+                        }
+                        SchedulerMode::Batched => {
+                            let worker = BatchwrightWorker::spawn_batched(spec).await;
+                            let capabilities = worker.capabilities();
+                            capabilities
+                                .validate_scheduler(model.scheduler.mode)
+                                .map_err(|_| DuplicateModelError)?;
+                            spawn_status_watcher(worker.clone(), model_metrics.clone());
+
+                            let stateful_worker: Arc<dyn StatefulWorker> = worker.clone();
+                            let backend: Arc<dyn Worker> = worker;
+                            let runtime = Arc::new(ModelRuntime {
+                                config: model.clone(),
+                                worker: backend,
+                                stateful_worker: Some(stateful_worker),
+                                queue,
+                                metrics: model_metrics,
+                            });
+                            scheduler::spawn_batched(runtime.clone(), shutdown_rx.clone());
+                            runtime
+                        }
+                    }
+                }
+                WorkerType::AwsLambda => {
+                    let settings = LambdaWorkerSettings {
+                        model_id: model.id.clone(),
+                        max_model_len: model.max_model_len,
+                        function_arn: profile
+                            .function_arn
+                            .clone()
+                            .expect("validated Lambda function ARN"),
+                        qualifier: profile
+                            .qualifier
+                            .clone()
+                            .expect("validated Lambda qualifier"),
+                        invocation_timeout: Duration::from_millis(
+                            profile
+                                .invocation_timeout_ms
+                                .expect("validated Lambda invocation timeout"),
+                        ),
+                        max_concurrency: profile
+                            .max_concurrency
+                            .expect("validated Lambda concurrency"),
+                        payload_limit_bytes: profile
+                            .payload_limit_bytes
+                            .expect("validated Lambda payload limit")
+                            as usize,
+                    };
+
+                    let invoker = Arc::new(
+                        AwsSdkLambdaInvoker::new(
+                            profile.region.as_deref().expect("validated Lambda region"),
+                        )
+                        .await,
+                    );
+
+                    let worker = LambdaWorker::new(settings, invoker);
                     let capabilities = worker.capabilities();
                     capabilities
                         .validate_scheduler(model.scheduler.mode)
                         .map_err(|_| DuplicateModelError)?;
                     spawn_status_watcher(worker.clone(), model_metrics.clone());
+
                     let backend: Arc<dyn Worker> = worker;
                     let runtime = Arc::new(ModelRuntime {
                         config: model.clone(),
@@ -112,25 +193,6 @@ impl ModelRegistry {
                         metrics: model_metrics,
                     });
                     scheduler::spawn(runtime.clone(), shutdown_rx.clone());
-                    runtime
-                }
-                SchedulerMode::Batched => {
-                    let worker = BatchwrightWorker::spawn_batched(spec).await;
-                    let capabilities = worker.capabilities();
-                    capabilities
-                        .validate_scheduler(model.scheduler.mode)
-                        .map_err(|_| DuplicateModelError)?;
-                    spawn_status_watcher(worker.clone(), model_metrics.clone());
-                    let stateful_worker: Arc<dyn StatefulWorker> = worker.clone();
-                    let backend: Arc<dyn Worker> = worker;
-                    let runtime = Arc::new(ModelRuntime {
-                        config: model.clone(),
-                        worker: backend,
-                        stateful_worker: Some(stateful_worker),
-                        queue,
-                        metrics: model_metrics,
-                    });
-                    scheduler::spawn_batched(runtime.clone(), shutdown_rx.clone());
                     runtime
                 }
             };

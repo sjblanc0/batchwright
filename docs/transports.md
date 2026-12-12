@@ -1,6 +1,6 @@
 # Worker transports
 
-A worker profile is either `native` or `aws-lambda`. Phase 4 implements `native` over local stdio and private TCP/TLS. `aws-lambda` is Phase 5.
+A worker profile is either `native` or `aws-lambda`. Native workers use local stdio or private TCP/TLS. AWS Lambda workers are request-scoped and do not use these transports.
 
 ## Local stdio
 
@@ -13,7 +13,9 @@ workers:
 
 The control plane launches the command directly. Frames use a 4-byte big-endian length followed by one Cap'n Proto envelope. Worker stdout is binary only; diagnostics go to stderr. The worker YAML is local to the worker host and is not read by the control plane.
 
-## Private TCP/TLS
+## Private TCP/TLS and HTTPS
+
+`tcp://` and `https://` endpoints both carry the framed protocol over TLS; `https://` requires TLS in configuration.
 
 ```yaml
 workers:

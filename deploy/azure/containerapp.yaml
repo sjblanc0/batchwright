@@ -1,0 +1,22 @@
+location: eastus
+type: Microsoft.App/containerApps
+apiVersion: "2023-05-01"
+name: batchwright-control-plane
+properties:
+  managedEnvironmentId: /subscriptions/REPLACE/resourceGroups/REPLACE/providers/Microsoft.App/managedEnvironments/REPLACE
+  configuration:
+    activeRevisionsMode: Single
+    ingress:
+      external: true
+      targetPort: 8080
+      transport: http
+  template:
+    containers:
+      - name: control-plane
+        image: ghcr.io/example/batchwright-control-plane:latest
+        resources:
+          cpu: 2.0
+          memory: 2Gi
+    scale:
+      minReplicas: 1
+      maxReplicas: 3

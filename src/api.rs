@@ -260,6 +260,10 @@ async fn completions(
         return ApiError::too_large(request_id).into_response();
     }
 
+    if request.stream && !model.worker.capabilities().streaming {
+        return ApiError::unsupported_capability(request_id).into_response();
+    }
+
     let (event_tx, mut events) =
         mpsc::channel(model.config.admission.client_buffer_capacity.max(1));
     let job = Arc::new(Job {

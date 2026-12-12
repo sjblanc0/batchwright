@@ -1,0 +1,24 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: batchwright-control-plane
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "1"
+        autoscaling.knative.dev/maxScale: "3"
+    spec:
+      containerConcurrency: 16
+      timeoutSeconds: 300
+      containers:
+        - image: ghcr.io/example/batchwright-control-plane:latest
+          ports:
+            - containerPort: 8080
+          env:
+            - name: BATCHWRIGHT_CONFIG
+              value: /etc/batchwright/batchwright.yaml
+          resources:
+            limits:
+              cpu: "2"
+              memory: 2Gi

@@ -1,0 +1,12 @@
+model:
+  id: tiny-lambda
+  path: /opt/models/tiny-lambda
+  device: cpu
+  dtype: float32
+  max_model_len: 1024
+
+runtime:
+  cache:
+    max_sequences: 1
+    max_tokens: 2048
+  tokenizer_parallelism: false

@@ -291,6 +291,7 @@ class CachedRuntime:
         return self._batched.cancel(sequence_id)
 
     def reset(self) -> None:
+        """Drop all per-request KV sequences while keeping model weights warm."""
         if self._batched is not None:
             self._batched.reset()
 

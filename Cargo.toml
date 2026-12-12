@@ -7,6 +7,8 @@ publish = false
 
 [dependencies]
 async-trait = "0.1"
+aws-config = { version = "1", features = ["behavior-version-latest"] }
+aws-sdk-lambda = "1"
 axum = "0.8"
 capnp = "0.28"
 capnpc = "0.28"

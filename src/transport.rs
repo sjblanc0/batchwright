@@ -74,6 +74,7 @@ impl FrameTransport {
             Err(error) => return Err(error.into()),
         }
         let size = u32::from_be_bytes(length) as usize;
+
         if size == 0 {
             return Err(TransportError::EmptyFrame);
         }
@@ -83,6 +84,7 @@ impl FrameTransport {
                 max: self.max_frame_bytes,
             });
         }
+
         let mut payload = vec![0_u8; size];
         self.reader.read_exact(&mut payload).await?;
         Ok(payload)
@@ -98,6 +100,7 @@ impl FrameTransport {
                 max: self.max_frame_bytes,
             });
         }
+
         let size = u32::try_from(payload.len())
             .map_err(|_| TransportError::Tls("frame does not fit in u32".into()))?;
         self.writer.write_all(&size.to_be_bytes()).await?;
@@ -127,14 +130,17 @@ pub async fn connect_tcp(
         let server_name = tls.server_name.as_deref().unwrap_or(host);
         let server_name = ServerName::try_from(server_name.to_owned())
             .map_err(|_| TransportError::Tls("invalid TLS server name".into()))?;
+
         let mut stream = TlsConnector::from(Arc::new(config))
             .connect(server_name, stream)
             .await
             .map_err(|error| TransportError::Tls(format!("TLS handshake failed: {error}")))?;
+
         if let Some(token) = auth_token {
             authenticate(&mut stream, token).await?;
         }
         stream.flush().await?;
+
         let (reader, writer) = tokio::io::split(stream);
         return Ok(FrameTransport::new(
             Box::new(reader),
@@ -148,6 +154,7 @@ pub async fn connect_tcp(
         authenticate(&mut stream, token).await?;
     }
     stream.flush().await?;
+
     let (reader, writer) = stream.into_split();
     Ok(FrameTransport::new(
         Box::new(reader),
@@ -163,6 +170,7 @@ where
     let line = format!("BATCHWRIGHT-AUTH {token}\n");
     stream.write_all(line.as_bytes()).await?;
     stream.flush().await?;
+
     let mut response = Vec::new();
     while response.len() < MAX_AUTH_LINE_BYTES {
         let mut byte = [0_u8; 1];
@@ -175,6 +183,7 @@ where
         }
         response.push(byte[0]);
     }
+
     let response = String::from_utf8_lossy(&response);
     if response.trim_end() != "OK" {
         return Err(TransportError::Authentication);
@@ -184,6 +193,7 @@ where
 
 fn client_config(tls: &TlsClientConfig) -> Result<ClientConfig, TransportError> {
     let mut roots = RootCertStore::empty();
+
     let ca_bytes = fs::read(&tls.ca_path)
         .map_err(|error| TransportError::Tls(format!("cannot read TLS CA: {error}")))?;
     let ca_certs = rustls_pemfile::certs(&mut BufReader::new(ca_bytes.as_slice()))
@@ -194,13 +204,19 @@ fn client_config(tls: &TlsClientConfig) -> Result<ClientConfig, TransportError> 
             "TLS CA file contains no certificates".into(),
         ));
     }
+
     let (added, _ignored) = roots.add_parsable_certificates(ca_certs);
     if added == 0 {
         return Err(TransportError::Tls(
             "TLS CA file contains no valid certificates".into(),
         ));
     }
-    let builder = ClientConfig::builder().with_root_certificates(roots);
+
+    let provider = tokio_rustls::rustls::crypto::aws_lc_rs::default_provider();
+    let builder = ClientConfig::builder_with_provider(Arc::new(provider))
+        .with_safe_default_protocol_versions()
+        .map_err(|error| TransportError::Tls(format!("TLS versions failed: {error}")))?
+        .with_root_certificates(roots);
     match (&tls.cert_path, &tls.key_path) {
         (Some(cert_path), Some(key_path)) => {
             let cert_bytes = fs::read(cert_path).map_err(|error| {

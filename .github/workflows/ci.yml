@@ -122,3 +122,17 @@ jobs:
 
       - name: Run worker transport smoke tests
         run: .devcontainer/docker.sh bazel test //tests:transport-smoke
+
+  hosted-adapter-smoke:
+    name: hosted-adapter-smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Build dev container
+        run: .devcontainer/docker.sh build
+
+      - name: Run offline deployment adapter tests
+        run: .devcontainer/docker.sh bazel test //deploy:smoke //deploy:lambda_handler_test //deploy:lambda_proxy_test

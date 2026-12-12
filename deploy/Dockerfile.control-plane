@@ -1,0 +1,9 @@
+FROM debian:bookworm-slim
+
+ARG BATCHWRIGHT_BINARY=build/batchwright
+RUN useradd --uid 10001 --create-home batchwright
+COPY ${BATCHWRIGHT_BINARY} /usr/local/bin/batchwright
+
+USER 10001
+EXPOSE 8080
+ENTRYPOINT ["batchwright", "serve", "--config", "/etc/batchwright/batchwright.yaml"]
