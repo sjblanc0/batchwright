@@ -39,24 +39,24 @@
 
   <!-- impact lines -->
   <g stroke="#FF9F1C" stroke-width="8" stroke-linecap="round">
-    <line x1="322" y1="224" x2="274" y2="206"/>
-    <line x1="322" y1="224" x2="302" y2="184"/>
-    <line x1="322" y1="224" x2="352" y2="194"/>
-    <line x1="322" y1="224" x2="378" y2="216"/>
+    <line x1="288" y1="224" x2="228" y2="208"/>
+    <line x1="288" y1="224" x2="248" y2="182"/>
+    <line x1="288" y1="224" x2="240" y2="230"/>
+    <line x1="288" y1="224" x2="346" y2="232"/>
   </g>
   <!-- flat stars -->
   <g stroke="#232946" stroke-width="5" stroke-linejoin="round">
     <polygon points="232,144 241,159 256,168 241,177 232,192 223,177 208,168 223,159" fill="#FFD166"/>
-    <polygon points="262,88 269,97 278,104 269,111 262,120 255,111 246,104 255,97" fill="#2EC4B6"/>
-    <polygon points="348,186 354,194 362,200 354,206 348,214 342,206 334,200 342,194" fill="#FF6B6B"/>
+    <polygon points="206,123 212,131 221,138 212,145 206,153 200,145 191,138 200,131" fill="#2EC4B6"/>
+    <polygon points="352,195 357,202 365,208 357,214 352,221 347,214 339,208 347,202" fill="#FF6B6B"/>
   </g>
 
   <!-- hammer -->
-  <g transform="translate(372 158) rotate(-32)" stroke="#232946" stroke-width="10" stroke-linejoin="round">
-    <rect x="-22" y="-24" width="44" height="262" rx="22" fill="#F4A261"/>
-    <rect x="-22" y="150" width="44" height="9" fill="#C97B3D" stroke="none"/>
-    <rect x="-22" y="178" width="44" height="9" fill="#C97B3D" stroke="none"/>
-    <rect x="-22" y="206" width="44" height="9" fill="#C97B3D" stroke="none"/>
+  <g transform="translate(384 172) rotate(-32)" stroke="#232946" stroke-width="10" stroke-linejoin="round">
+    <rect x="-22" y="-24" width="44" height="216" rx="22" fill="#F4A261"/>
+    <rect x="-22" y="118" width="44" height="9" fill="#C97B3D" stroke="none"/>
+    <rect x="-22" y="144" width="44" height="9" fill="#C97B3D" stroke="none"/>
+    <rect x="-22" y="170" width="44" height="9" fill="#C97B3D" stroke="none"/>
     <rect x="-112" y="-96" width="224" height="84" rx="20" fill="#FF6B6B"/>
     <rect x="-112" y="-96" width="36" height="84" rx="16" fill="#FFD166"/>
     <rect x="76" y="-96" width="36" height="84" rx="16" fill="#FFD166"/>
