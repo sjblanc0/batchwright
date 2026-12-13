@@ -42,6 +42,7 @@ async fn frame_transport_rejects_oversized_frames() {
     let (right_read, right_write) = tokio::io::split(right);
     let mut sender = FrameTransport::new(Box::new(left_read), Box::new(left_write), 32);
     let _receiver = FrameTransport::new(Box::new(right_read), Box::new(right_write), 32);
+
     let error = sender.write_frame(&[0_u8; 33]).await.unwrap_err();
     assert!(matches!(error, TransportError::FrameTooLarge { .. }));
 }
@@ -82,6 +83,7 @@ async fn tcp_connect_completes_auth_and_transfers_frames() {
     )
     .await
     .unwrap();
+
     client.write_frame(b"ping").await.unwrap();
     assert_eq!(client.read_frame().await.unwrap(), b"ping");
     server.await.unwrap();
@@ -112,6 +114,7 @@ async fn tcp_auth_failure_is_reported() {
         Err(error) => error,
     };
     assert!(matches!(error, TransportError::Authentication));
+
     server.await.unwrap();
 }
 
@@ -149,6 +152,7 @@ fn certificate_files(
         "-subj",
         "/CN=Batchwright Test CA",
     ]);
+
     run(&[
         "req",
         "-newkey",
@@ -163,6 +167,7 @@ fn certificate_files(
         "-addext",
         "subjectAltName=DNS:localhost,IP:127.0.0.1",
     ]);
+
     run(&[
         "x509",
         "-req",
@@ -192,6 +197,7 @@ fn server_config(cert: &std::path::Path, key: &std::path::Path) -> ServerConfig 
         rustls_pemfile::private_key(&mut BufReader::new(File::open(key).unwrap()))
             .unwrap()
             .unwrap();
+
     let provider = tokio_rustls::rustls::crypto::aws_lc_rs::default_provider();
     ServerConfig::builder_with_provider(Arc::new(provider))
         .with_safe_default_protocol_versions()
@@ -235,6 +241,7 @@ async fn tls_connect_and_transfer_frames() {
     )
     .await
     .unwrap();
+
     client.write_frame(b"tls-ping").await.unwrap();
     assert_eq!(client.read_frame().await.unwrap(), b"tls-ping");
     server.await.unwrap();

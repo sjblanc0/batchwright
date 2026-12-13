@@ -31,8 +31,10 @@ impl Histogram {
     pub fn observe(&self, duration: Duration) {
         let seconds = duration.as_secs_f64();
         let micros = duration.as_micros().min(u128::from(u64::MAX)) as u64;
+
         self.count.fetch_add(1, Ordering::Relaxed);
         self.sum_micros.fetch_add(micros, Ordering::Relaxed);
+
         for (index, bound) in BUCKETS.iter().enumerate() {
             if seconds <= *bound {
                 self.bucket_counts[index].fetch_add(1, Ordering::Relaxed);
@@ -43,6 +45,7 @@ impl Histogram {
     fn render(&self, name: &str, model: &str, output: &mut String) {
         let count = self.count.load(Ordering::Relaxed);
         let sum = self.sum_micros.load(Ordering::Relaxed) as f64 / 1_000_000.0;
+
         for (index, bound) in BUCKETS.iter().enumerate() {
             let value = self.bucket_counts[index].load(Ordering::Relaxed);
             let _ = writeln!(
@@ -50,6 +53,7 @@ impl Histogram {
                 "{name}_bucket{{model=\"{model}\",le=\"{bound}\"}} {value}"
             );
         }
+
         let _ = writeln!(
             output,
             "{name}_bucket{{model=\"{model}\",le=\"+Inf\"}} {count}"
@@ -207,6 +211,7 @@ impl ModelMetrics {
             "batchwright_worker_rpc_failures_total{{model=\"{model}\"}} {}",
             self.rpc_failures.load(Ordering::Relaxed)
         );
+
         self.queue_wait
             .render("batchwright_queue_wait_seconds", model, output);
         self.ttft.render("batchwright_ttft_seconds", model, output);
@@ -218,6 +223,7 @@ impl ModelMetrics {
             .render("batchwright_prefill_seconds", model, output);
         self.decode_duration
             .render("batchwright_decode_seconds", model, output);
+
         let _ = writeln!(
             output,
             "batchwright_prefill_tokens_total{{model=\"{model}\"}} {}",
@@ -265,6 +271,7 @@ impl Metrics {
     pub fn render(&self, readiness: impl IntoIterator<Item = (String, bool)>) -> String {
         let mut output = String::new();
         let ready_map: HashMap<String, bool> = readiness.into_iter().collect();
+
         for (model, metrics) in &self.models {
             metrics.render(
                 model,

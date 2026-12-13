@@ -136,6 +136,7 @@ class LambdaRuntime:
         max_tokens = event.get("max_tokens")
         if not isinstance(prompt, str):
             raise LambdaRequestError("invalid_request", "prompt must be a string")
+
         if not isinstance(max_tokens, int) or isinstance(max_tokens, bool) or max_tokens <= 0:
             raise LambdaRequestError("invalid_request", "max_tokens must be a positive integer")
 
@@ -144,8 +145,10 @@ class LambdaRuntime:
         seed = event.get("seed")
         if not isinstance(temperature, (int, float)) or isinstance(temperature, bool):
             raise LambdaRequestError("invalid_request", "temperature must be numeric")
+
         if not isinstance(top_p, (int, float)) or isinstance(top_p, bool):
             raise LambdaRequestError("invalid_request", "top_p must be numeric")
+
         if seed is not None and (not isinstance(seed, int) or isinstance(seed, bool)):
             raise LambdaRequestError("invalid_request", "seed must be an integer or null")
 

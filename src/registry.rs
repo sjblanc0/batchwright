@@ -81,6 +81,7 @@ impl ModelRegistry {
                 model.admission.max_waiting_requests,
                 model_metrics.clone(),
             ));
+
             let runtime = match profile.kind {
                 WorkerType::Native => {
                     let endpoint = profile.endpoint_config().map(|endpoint| RemoteWorkerSpec {
@@ -109,6 +110,7 @@ impl ModelRegistry {
                             capabilities
                                 .validate_scheduler(model.scheduler.mode)
                                 .map_err(|_| DuplicateModelError)?;
+
                             spawn_status_watcher(worker.clone(), model_metrics.clone());
 
                             let backend: Arc<dyn Worker> = worker;
@@ -119,6 +121,7 @@ impl ModelRegistry {
                                 queue,
                                 metrics: model_metrics,
                             });
+
                             scheduler::spawn(runtime.clone(), shutdown_rx.clone());
                             runtime
                         }
@@ -128,6 +131,7 @@ impl ModelRegistry {
                             capabilities
                                 .validate_scheduler(model.scheduler.mode)
                                 .map_err(|_| DuplicateModelError)?;
+
                             spawn_status_watcher(worker.clone(), model_metrics.clone());
 
                             let stateful_worker: Arc<dyn StatefulWorker> = worker.clone();
@@ -139,6 +143,7 @@ impl ModelRegistry {
                                 queue,
                                 metrics: model_metrics,
                             });
+
                             scheduler::spawn_batched(runtime.clone(), shutdown_rx.clone());
                             runtime
                         }
@@ -182,6 +187,7 @@ impl ModelRegistry {
                     capabilities
                         .validate_scheduler(model.scheduler.mode)
                         .map_err(|_| DuplicateModelError)?;
+
                     spawn_status_watcher(worker.clone(), model_metrics.clone());
 
                     let backend: Arc<dyn Worker> = worker;
@@ -192,6 +198,7 @@ impl ModelRegistry {
                         queue,
                         metrics: model_metrics,
                     });
+
                     scheduler::spawn(runtime.clone(), shutdown_rx.clone());
                     runtime
                 }
@@ -228,6 +235,7 @@ impl ModelRegistry {
 
     pub async fn shutdown_workers(&self, wait: Duration) {
         let shutdowns = self.models().map(|model| model.worker.shutdown(wait));
+
         let _ = join_all(shutdowns).await;
     }
 }
@@ -237,6 +245,7 @@ pub struct DuplicateModelError;
 
 fn spawn_status_watcher(worker: Arc<dyn Worker>, metrics: Arc<ModelMetrics>) {
     let mut status_rx = worker.status_receiver();
+
     tokio::spawn(async move {
         loop {
             let status = status_rx.borrow().clone();

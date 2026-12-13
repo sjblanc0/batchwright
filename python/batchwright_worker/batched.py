@@ -54,6 +54,7 @@ class BatchedModel:
         tail = sequence.detokenizer.flush()
         if tail:
             events.append(SequenceEvent.token(sequence.sequence_id, sequence.request_id, -1, tail))
+
         events.append(
             SequenceEvent.finished(
                 sequence.sequence_id,
@@ -63,28 +64,35 @@ class BatchedModel:
                 sequence.completion_tokens,
             )
         )
+
         sequence.finished = True
         self._sequences.pop(sequence.sequence_id, None)
+
         return events
 
     def _is_terminal(self, sequence: SequenceState, token_id: int) -> str | None:
         if self.loaded.eos_token_id is not None and token_id == self.loaded.eos_token_id:
             return "stop"
+
         if sequence.completion_tokens >= sequence.max_tokens:
             return "length"
+
         if sequence.prompt_tokens + sequence.completion_tokens >= self.loaded.max_model_len:
             return "length"
+
         return None
 
     def prefill(self, request: GenerationRequest) -> list[SequenceEvent]:
         if request.max_tokens <= 0:
             raise GenerationError("invalid_max_tokens", "max_tokens must be positive")
+
         if request.sequence_id in self._sequences:
             raise GenerationError("invalid_sequence", "sequence ID is already active")
 
         prompt_ids = self.loaded.tokenizer.encode(request.prompt)
         if not prompt_ids:
             raise GenerationError("empty_prompt", "prompt encoded to zero tokens")
+
         if len(prompt_ids) >= self.loaded.max_model_len:
             raise GenerationError(
                 "context_length_exceeded",
@@ -93,6 +101,7 @@ class BatchedModel:
             )
 
         logits, cache = prefill_forward(self.loaded, prompt_ids)
+
         detokenizer = BufferedDetokenizer(self.loaded.tokenizer)
         generator = make_generator(self.loaded.device, request.seed)
         sequence = SequenceState(
@@ -110,16 +119,19 @@ class BatchedModel:
             generator=generator,
             detokenizer=detokenizer,
         )
+
         token_id, text = self._sample(logits, sequence)
         sequence.generated_ids.append(token_id)
         sequence.last_token = token_id
         sequence.completion_tokens += 1
+
         events = [SequenceEvent.token(request.sequence_id, request.request_id, token_id, text)]
         reason = self._is_terminal(sequence, token_id)
         if reason is not None:
             events.extend(self._terminal_events(sequence, reason))
         else:
             self._sequences[request.sequence_id] = sequence
+
         return events
 
     def decode(self, sequence_ids: list[int]) -> list[SequenceEvent]:
@@ -141,11 +153,13 @@ class BatchedModel:
         caches = [sequence.cache for sequence in sequences]
         last_tokens = [sequence.last_token for sequence in sequences]
         positions = [sequence.cache_len for sequence in sequences]
+
         logits, updated_caches = decode_forward(self.loaded, caches, last_tokens, positions)
 
         input_index = {sequence.sequence_id: index for index, sequence in enumerate(sequences)}
         ordered = sorted(sequences, key=lambda sequence: sequence.request_id)
         event_groups: list[tuple[int, list[SequenceEvent]]] = []
+
         for sequence in ordered:
             index = input_index[sequence.sequence_id]
             token_id, text = self._sample(logits[index], sequence)
@@ -153,6 +167,7 @@ class BatchedModel:
             sequence.generated_ids.append(token_id)
             sequence.last_token = token_id
             sequence.completion_tokens += 1
+
             events = [
                 SequenceEvent.token(sequence.sequence_id, sequence.request_id, token_id, text)
             ]
@@ -162,6 +177,7 @@ class BatchedModel:
             event_groups.append((sequence.request_id, events))
 
         event_groups.sort(key=lambda group: group[0])
+
         return [event for _, events in event_groups for event in events]
 
     def cancel(self, sequence_id: int) -> list[SequenceEvent]:
@@ -211,6 +227,7 @@ class CachedRuntime:
     ) -> GenerationResult:
         if self._loaded is None or self._batched is None:
             raise GenerationError("not_ready", "model is not loaded")
+
         if request.model_id != self._metadata.model_id:
             raise GenerationError("model_mismatch", "request model ID does not match")
 
@@ -225,6 +242,7 @@ class CachedRuntime:
             def handle(events: list[SequenceEvent]) -> tuple[bool, int]:
                 nonlocal prompt_tokens, completion_tokens, finish_reason
                 terminal = False
+
                 for event in events:
                     if event.kind == "token":
                         emit(TokenDelta(token_id=event.token_id, text=event.text))
@@ -260,6 +278,7 @@ class CachedRuntime:
                 terminal, _ = handle(events)
                 if terminal:
                     break
+
             return GenerationResult(
                 finish_reason=finish_reason,
                 prompt_tokens=prompt_tokens,
@@ -276,8 +295,10 @@ class CachedRuntime:
     def prefill(self, request: GenerationRequest) -> list[SequenceEvent]:
         if self._batched is None:
             raise GenerationError("not_ready", "model is not loaded")
+
         if request.model_id != self._metadata.model_id:
             raise GenerationError("model_mismatch", "request model ID does not match")
+
         return self._batched.prefill(request)
 
     def decode(self, sequence_ids: list[int]) -> list[SequenceEvent]:

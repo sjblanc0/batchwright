@@ -43,6 +43,7 @@ fn fixture() -> (TempDir, std::path::PathBuf) {
 fn valid_config_loads() {
     let (_dir, path) = fixture();
     let config = Config::load(&path).unwrap();
+
     assert_eq!(config.models.len(), 1);
     assert_eq!(config.models[0].worker, "worker");
     assert_eq!(config.workers.len(), 1);
@@ -57,6 +58,7 @@ fn unknown_fields_are_rejected() {
         "    max_model_len: 128\n    surprise: true\n",
     );
     fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+
     assert!(matches!(
         Config::load(&path),
         Err(ConfigError::Yaml(_)) | Err(ConfigError::Validation(_))
@@ -71,6 +73,7 @@ fn duplicate_mapping_keys_are_rejected() {
         "server:\n  listen: 127.0.0.1:0\nserver:\n  listen: 127.0.0.1:0\n",
     );
     fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+
     assert!(Config::load(&path).is_err());
 }
 
@@ -87,6 +90,7 @@ fn duplicate_model_ids_are_rejected() {
             "    max_request_output_tokens: 16\n  - id: alpha\n    worker: second\n    max_model_len: 128\n    startup_timeout_ms: 1000\n    admission:\n      max_waiting_requests: 2\n      queue_timeout_ms: 1000\n      client_buffer_capacity: 8\n    scheduler:\n      mode: serial\n      max_active_sequences: 1\n      max_prefill_tokens_per_iteration: 32\n      max_decode_tokens_per_iteration: 1\n      max_request_output_tokens: 16\n",
         );
     fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+
     assert!(Config::load(&path).is_err());
 }
 
@@ -95,6 +99,7 @@ fn invalid_model_id_is_rejected() {
     let (dir, path) = fixture();
     let yaml = valid_yaml().replace("id: alpha", "id: Alpha");
     fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+
     assert!(Config::load(&path).is_err());
 }
 
@@ -103,6 +108,7 @@ fn unknown_worker_reference_is_rejected() {
     let (dir, path) = fixture();
     let yaml = valid_yaml().replace("worker: worker", "worker: missing");
     fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+
     assert!(Config::load(&path).is_err());
 }
 
@@ -114,6 +120,7 @@ fn unused_worker_profile_is_rejected() {
         "    max_rpc_frame_bytes: 1048576\n  unused:\n    type: native\n    command: [\"/bin/true\"]\n",
     );
     fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+
     assert!(Config::load(&path).is_err());
 }
 
@@ -125,6 +132,7 @@ fn one_worker_profile_per_model_is_enforced() {
         "    max_request_output_tokens: 16\n  - id: beta\n    worker: worker\n    max_model_len: 128\n    startup_timeout_ms: 1000\n    admission:\n      max_waiting_requests: 2\n      queue_timeout_ms: 1000\n      client_buffer_capacity: 8\n    scheduler:\n      mode: serial\n      max_active_sequences: 1\n      max_prefill_tokens_per_iteration: 32\n      max_decode_tokens_per_iteration: 1\n      max_request_output_tokens: 16\n",
     );
     fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+
     assert!(Config::load(&path).is_err());
 }
 
@@ -133,6 +141,7 @@ fn native_requires_command_or_endpoint() {
     let (dir, path) = fixture();
     let yaml = valid_yaml().replace("    command: [\"/bin/true\"]\n", "");
     fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+
     assert!(Config::load(&path).is_err());
 }
 
@@ -144,6 +153,7 @@ fn native_rejects_both_command_and_endpoint() {
         "    command: [\"/bin/true\"]\n    endpoint: tcp://127.0.0.1:7000\n",
     );
     fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+
     assert!(Config::load(&path).is_err());
 }
 
@@ -155,6 +165,7 @@ fn non_loopback_endpoint_requires_tls_and_auth() {
         "    endpoint: tcp://worker.internal:7000\n",
     );
     fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+
     assert!(Config::load(&path).is_err());
 }
 
@@ -166,6 +177,7 @@ fn https_endpoint_requires_tls() {
         "    endpoint: https://127.0.0.1:7000\n",
     );
     fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+
     assert!(Config::load(&path).is_err());
 }
 
@@ -178,6 +190,7 @@ fn https_endpoint_with_tls_is_accepted() {
     );
     fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
     let config = Config::load(&path).unwrap();
+
     assert_eq!(
         config.workers["worker"].endpoint_config().unwrap().scheme,
         batchwright::config::EndpointScheme::Https
@@ -221,6 +234,7 @@ fn aws_lambda_profile_is_accepted() {
     let path = dir.path().join("batchwright.yaml");
     fs::write(&path, lambda_yaml()).unwrap();
     let config = Config::load(&path).unwrap();
+
     assert_eq!(
         config.workers["lambda"].kind,
         batchwright::config::WorkerType::AwsLambda
@@ -233,6 +247,7 @@ fn aws_lambda_rejects_batched_scheduler() {
     let path = dir.path().join("batchwright.yaml");
     let yaml = lambda_yaml().replace("mode: serial", "mode: batched");
     fs::write(&path, yaml).unwrap();
+
     assert!(Config::load(&path).is_err());
 }
 
@@ -245,6 +260,7 @@ fn aws_lambda_rejects_prefill_budget() {
         "      max_prefill_tokens_per_iteration: 16\n      max_request_output_tokens: 16",
     );
     fs::write(&path, yaml).unwrap();
+
     assert!(Config::load(&path).is_err());
 }
 
@@ -257,6 +273,7 @@ fn aws_lambda_requires_function_arn_and_limits() {
         "",
     );
     fs::write(&path, yaml).unwrap();
+
     assert!(Config::load(&path).is_err());
 }
 
@@ -267,6 +284,7 @@ fn native_requires_prefill_and_decode_budgets() {
         .replace("      max_prefill_tokens_per_iteration: 32\n", "")
         .replace("      max_decode_tokens_per_iteration: 1\n", "");
     fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+
     assert!(Config::load(&path).is_err());
 }
 
@@ -280,6 +298,7 @@ fn loopback_native_endpoint_is_accepted() {
     fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
     let config = Config::load(&path).unwrap();
     let endpoint = config.workers["worker"].endpoint_config().unwrap();
+
     assert_eq!(endpoint.host, "127.0.0.1");
     assert_eq!(endpoint.port, 7000);
 }
@@ -293,6 +312,7 @@ fn non_loopback_endpoint_accepts_tls_and_auth() {
             "    endpoint: tcp://worker.internal:7000\n    auth_token_env: WORKER_TOKEN\n    tls:\n      ca_path: /run/secrets/ca.pem\n",
         );
     fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+
     assert!(Config::load(&path).is_ok());
 }
 
@@ -303,6 +323,7 @@ fn batched_mode_is_accepted_with_multiple_sequences() {
         .replace("mode: serial", "mode: batched")
         .replace("max_active_sequences: 1", "max_active_sequences: 2");
     fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+
     assert!(Config::load(&path).is_ok());
 }
 
@@ -311,6 +332,7 @@ fn batched_mode_requires_multiple_sequences() {
     let (dir, path) = fixture();
     let yaml = valid_yaml().replace("mode: serial", "mode: batched");
     fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+
     assert!(Config::load(&path).is_err());
 }
 
@@ -322,6 +344,7 @@ fn invalid_sampling_limits_are_rejected() {
         "max_request_output_tokens: 0",
     );
     fs::write(dir.path().join("batchwright.yaml"), yaml).unwrap();
+
     assert!(Config::load(&path).is_err());
 }
 
@@ -330,6 +353,7 @@ fn oversized_config_is_rejected_before_parsing() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("batchwright.yaml");
     fs::write(&path, vec![b'a'; MAX_CONFIG_BYTES as usize + 1]).unwrap();
+
     assert!(matches!(
         Config::load(&path),
         Err(ConfigError::TooLarge { .. })

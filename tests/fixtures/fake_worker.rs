@@ -63,6 +63,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         };
 
     let message = rpc::read_envelope(&mut reader, MAX_FRAME_BYTES, None)?;
+
     let (model_id, max_model_len) = {
         let envelope = message.get_root::<envelope::Reader>()?;
         let which = envelope.which()?;
@@ -106,6 +107,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 return Ok(());
             }
         };
+
         let envelope = message.get_root::<envelope::Reader>()?;
         let which = envelope.which()?;
         match which {
@@ -113,6 +115,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 if let Some(previous) = active.take() {
                     let _ = previous.join.join();
                 }
+
                 let generate = generate?;
                 let request_id = envelope.get_request_id();
                 let sequence_id = envelope.get_sequence_id();
@@ -123,6 +126,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let model_id = model_id.clone();
                 let options = options.clone();
                 let cancel_thread = cancel.clone();
+
                 let join = thread::spawn(move || {
                     let result = generate_tokens(
                         &writer,
@@ -138,6 +142,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         eprintln!("fake generation failed: {error}");
                     }
                 });
+
                 active = Some(ActiveRequest {
                     request_id,
                     cancel,
@@ -200,6 +205,7 @@ fn generate_tokens(
         if crash && index >= 1 {
             std::process::exit(17);
         }
+
         send_token(writer, model_id, request_id, sequence_id, index, index + 1)?;
     }
 
@@ -249,6 +255,7 @@ fn send_ready(
         ready.set_has_eos(false);
         ready.set_eos_token_id(-1);
     }
+
     write_message(writer, &message)
 }
 
@@ -268,6 +275,7 @@ fn send_token(
         token.set_token_id(token_index as i32);
         token.set_text(format!("{model_id}:{token_index}"));
     }
+
     write_message(writer, &message)
 }
 
@@ -293,6 +301,7 @@ fn send_finished(
         finished.set_prompt_tokens(1);
         finished.set_completion_tokens(completion_tokens);
     }
+
     write_message(writer, &message)
 }
 
@@ -318,6 +327,7 @@ fn send_cancelled(
         cancelled.set_prompt_tokens(1);
         cancelled.set_completion_tokens(completion_tokens);
     }
+
     write_message(writer, &message)
 }
 
@@ -328,6 +338,7 @@ fn send_bye(writer: &WorkerWriter, model_id: &str) -> Result<(), Box<dyn std::er
         set_common(&mut envelope, model_id, 0, 0, 0);
         envelope.init_bye();
     }
+
     write_message(writer, &message)
 }
 
@@ -359,6 +370,7 @@ fn parse_options() -> Result<Options, Box<dyn std::error::Error>> {
         slow_token_delay_ms: 100,
         ..Options::default()
     };
+
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {

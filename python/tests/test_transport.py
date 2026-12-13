@@ -22,6 +22,7 @@ def test_stream_transport_round_trip() -> None:
 
     first_read, first_write = os.pipe()
     second_read, second_write = os.pipe()
+
     with (
         os.fdopen(first_read, "rb", buffering=0) as first_reader,
         os.fdopen(first_write, "wb", buffering=0) as first_writer,
@@ -30,15 +31,19 @@ def test_stream_transport_round_trip() -> None:
     ):
         sender = StreamTransport(first_reader, second_writer)
         receiver = StreamTransport(second_reader, first_writer)
+
         sender.write_frame(b"hello")
         assert receiver.read_frame() == b"hello"
 
 
 def test_stream_rejects_empty_and_oversized_frames() -> None:
     stream = StreamTransport(io.BytesIO(b"\x00\x00\x00\x00"), io.BytesIO())
+
     with pytest.raises(EmptyFrame):
         stream.read_frame()
+
     stream = StreamTransport(io.BytesIO((9).to_bytes(4, "big")), io.BytesIO())
+
     with pytest.raises(FrameTooLarge):
         stream.read_frame(max_frame_bytes=8)
 
@@ -52,11 +57,13 @@ def _server(
 ) -> None:
     try:
         transport = TcpTransport.accept(listener, tls=tls, auth_token=token)
+
         try:
             payload = transport.read_frame()
             transport.write_frame(payload)
         finally:
             transport.close()
+
     except BaseException as exc:  # noqa: BLE001 - propagate to the test thread
         errors.append(exc)
 
@@ -65,12 +72,14 @@ def test_tcp_round_trip_with_auth() -> None:
     listener = listen("127.0.0.1:0")
     port = listener.getsockname()[1]
     errors: list[BaseException] = []
+
     thread = threading.Thread(
         target=_server,
         args=(listener,),
         kwargs={"token": "secret", "errors": errors},
     )
     thread.start()
+
     try:
         client = TcpTransport.connect("127.0.0.1", port, auth_token="secret")
         try:
@@ -82,6 +91,7 @@ def test_tcp_round_trip_with_auth() -> None:
         listener.close()
         thread.join(timeout=5)
     assert not thread.is_alive()
+
     assert errors == []
 
 
@@ -89,12 +99,14 @@ def test_tcp_rejects_wrong_token() -> None:
     listener = listen("127.0.0.1:0")
     port = listener.getsockname()[1]
     errors: list[BaseException] = []
+
     thread = threading.Thread(
         target=_server,
         args=(listener,),
         kwargs={"token": "secret", "errors": errors},
     )
     thread.start()
+
     try:
         with pytest.raises(AuthenticationError):
             TcpTransport.connect("127.0.0.1", port, auth_token="wrong")
@@ -102,12 +114,14 @@ def test_tcp_rejects_wrong_token() -> None:
         listener.close()
         thread.join(timeout=5)
     assert thread.is_alive() is False
+
     assert len(errors) == 1
 
 
 def _certificates(tmp_path: Path) -> TlsSection:
     cert = tmp_path / "cert.pem"
     key = tmp_path / "key.pem"
+
     subprocess.run(
         [
             "openssl",
@@ -130,6 +144,7 @@ def _certificates(tmp_path: Path) -> TlsSection:
         check=True,
         capture_output=True,
     )
+
     return TlsSection(cert_path=str(cert), key_path=str(key))
 
 
@@ -138,12 +153,14 @@ def test_tls_round_trip(tmp_path: Path) -> None:
     listener = listen("127.0.0.1:0", tls=tls)
     port = listener.getsockname()[1]
     errors: list[BaseException] = []
+
     thread = threading.Thread(
         target=_server,
         args=(listener,),
         kwargs={"tls": tls, "errors": errors},
     )
     thread.start()
+
     try:
         client = TcpTransport.connect(
             "127.0.0.1",
@@ -163,4 +180,5 @@ def test_tls_round_trip(tmp_path: Path) -> None:
         listener.close()
         thread.join(timeout=5)
     assert not thread.is_alive()
+
     assert errors == []

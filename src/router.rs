@@ -35,11 +35,13 @@ pub struct Router<M: RoutableModel> {
 impl<M: RoutableModel> Router<M> {
     pub fn new(models: impl IntoIterator<Item = Arc<M>>) -> Result<Self, DuplicateModel> {
         let mut map = BTreeMap::new();
+
         for model in models {
             if map.insert(model.id().to_owned(), model).is_some() {
                 return Err(DuplicateModel);
             }
         }
+
         Ok(Self { models: map })
     }
 
@@ -49,9 +51,11 @@ impl<M: RoutableModel> Router<M> {
             .get(model_id)
             .cloned()
             .ok_or(RouteError::Unknown)?;
+
         if !model.is_ready() {
             return Err(RouteError::NotReady);
         }
+
         Ok(model)
     }
 

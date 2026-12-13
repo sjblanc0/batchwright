@@ -46,6 +46,7 @@ def load_hf_model(config: ModelConfig) -> LoadedHFModel:
     device = torch.device(config.device)
     if device.type == "cuda" and not torch.cuda.is_available():
         raise GenerationError("device_unavailable", "CUDA was requested but is unavailable")
+
     dtype = _dtype_map(torch, config.dtype)
 
     try:
@@ -72,6 +73,7 @@ def load_hf_model(config: ModelConfig) -> LoadedHFModel:
         model_max = getattr(tokenizer, "model_max_length", config.max_model_len)
     if model_max is None or int(model_max) > 1_000_000:
         model_max = config.max_model_len
+
     if config.max_model_len > int(model_max):
         raise GenerationError(
             "context_limit_mismatch",
@@ -108,6 +110,7 @@ def load_hf_model(config: ModelConfig) -> LoadedHFModel:
                 input_ids=torch.tensor([check_ids], device=device, dtype=torch.long),
                 use_cache=False,
             )
+
         logits = output.logits[0, -1]
         if not bool(torch.isfinite(logits).all()):
             raise GenerationError("model_self_check_failed", "model produced non-finite logits")
@@ -147,6 +150,7 @@ def prefill_forward(
         raise GenerationError("empty_prompt", "prompt encoded to zero tokens")
     input_ids = torch.tensor([token_ids], device=loaded.device, dtype=torch.long)
     attention_mask = torch.ones_like(input_ids)
+
     try:
         with torch.inference_mode():
             output = loaded.model(
@@ -177,8 +181,10 @@ def decode_forward(
 
     if not caches:
         raise GenerationError("invalid_decode", "decode requires at least one cache")
+
     if len(caches) != len(last_tokens) or len(caches) != len(positions):
         raise GenerationError("invalid_decode", "decode batch dimensions differ")
+
     layers = len(caches[0])
     if any(len(cache) != layers for cache in caches):
         raise GenerationError("invalid_decode", "decode cache layer counts differ")
@@ -187,9 +193,11 @@ def decode_forward(
     max_len = max(lengths)
     batch = len(caches)
     legacy_layers = []
+
     for layer in range(layers):
         keys = []
         values = []
+
         for cache in caches:
             key, value = cache[layer]
             if key.shape[0] != 1 or value.shape[0] != 1:
@@ -220,13 +228,16 @@ def decode_forward(
                 )
             keys.append(key)
             values.append(value)
+
         legacy_layers.append((torch.cat(keys, dim=0), torch.cat(values, dim=0)))
 
     past_key_values = DynamicCache.from_legacy_cache(tuple(legacy_layers))
     input_ids = torch.tensor(last_tokens, device=loaded.device, dtype=torch.long).unsqueeze(1)
     attention_mask = torch.zeros((batch, max_len + 1), device=loaded.device, dtype=torch.long)
+
     for index, length in enumerate(lengths):
         attention_mask[index, max_len - length :] = 1
+
     position_ids = torch.tensor(positions, device=loaded.device, dtype=torch.long).unsqueeze(1)
     cache_position = torch.tensor([max_len], device=loaded.device, dtype=torch.long)
 

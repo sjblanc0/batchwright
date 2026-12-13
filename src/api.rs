@@ -39,6 +39,7 @@ async fn wait_for_signal() {
             _ = terminate.recv() => {}
         }
     }
+
     #[cfg(not(unix))]
     {
         let _ = ctrl_c.await;
@@ -49,6 +50,7 @@ async fn wait_for_shutdown(mut shutdown: watch::Receiver<bool>) {
     if *shutdown.borrow() {
         return;
     }
+
     let _ = shutdown.changed().await;
 }
 
@@ -86,6 +88,7 @@ async fn readyz(State(state): State<Arc<AppState>>, Query(query): Query<ReadyQue
         let Some(model) = state.registry.lookup(&model_id) else {
             return ApiError::not_found(request_id).into_response();
         };
+
         let ready = model.is_ready();
         let status = if ready {
             StatusCode::OK
@@ -112,6 +115,7 @@ async fn readyz(State(state): State<Arc<AppState>>, Query(query): Query<ReadyQue
             })
         })
         .collect();
+
     let any_ready = state.registry.models().any(|model| model.is_ready());
     let status = if any_ready {
         StatusCode::OK
@@ -226,6 +230,7 @@ async fn completions(
     let Some(prompt) = request.prompt else {
         return ApiError::missing_required(request_id).into_response();
     };
+
     let Some(max_tokens) = request.max_tokens else {
         return ApiError::missing_required(request_id).into_response();
     };
@@ -358,6 +363,7 @@ async fn completions(
 
     let mut timing = TokenTiming::new(model.metrics.clone(), job.received_at);
     let mut text = String::new();
+
     loop {
         match events.recv().await {
             Some(JobEvent::Started) => {}
@@ -445,6 +451,7 @@ impl TokenTiming {
         if text.is_empty() {
             return;
         }
+
         let now = Instant::now();
         if self.first_text {
             self.metrics.observe_ttft(now - self.received_at);
@@ -621,10 +628,12 @@ pub async fn serve(config_path: impl AsRef<std::path::Path>) -> Result<(), Serve
         .listen
         .parse()
         .map_err(|_| ServeError::InvalidListen)?;
+
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let registry = ModelRegistry::start(&config, shutdown_rx.clone())
         .await
         .map_err(|_| ServeError::DuplicateModel)?;
+
     let state = Arc::new(AppState {
         registry: registry.clone(),
         shutdown: shutdown_rx.clone(),
@@ -639,6 +648,7 @@ pub async fn serve(config_path: impl AsRef<std::path::Path>) -> Result<(), Serve
     let _ = shutdown_tx.send(true);
 
     let grace = Duration::from_millis(config.server.shutdown_grace_ms);
+
     match timeout(shutdown_timeout(grace), &mut server_task).await {
         Ok(Ok(Ok(()))) => {}
         Ok(Ok(Err(error))) => {

@@ -95,6 +95,7 @@ async fn api_contract_metrics_and_disconnect() {
     assert_eq!(after.status(), StatusCode::OK);
 
     let (code, stderr) = server.stop().await;
+
     assert_eq!(code, Some(0));
     assert!(!stderr.contains("integration-secret"));
 }

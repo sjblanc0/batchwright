@@ -51,6 +51,7 @@ def main() -> None:
 
     cloud_run = read("deploy/cloud-run/service.yaml")
     assert "containerPort: 8080" in cloud_run
+
     azure = read("deploy/azure/containerapp.yaml")
     assert "targetPort: 8080" in azure
 

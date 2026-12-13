@@ -89,45 +89,56 @@ def load_worker_config(path: str | os.PathLike[str]) -> WorkerConfig:
     metadata = config_path.stat()
     if metadata.st_size > MAX_WORKER_CONFIG_BYTES:
         raise WorkerConfigError("worker configuration is too large")
+
     raw = yaml.safe_load(config_path.read_text())
     root = _require_mapping(raw, "worker")
     _reject_unknown(root, {"model", "runtime", "transport"}, "worker")
 
     model_raw = _require_mapping(root.get("model"), "model")
     _reject_unknown(model_raw, {"id", "path", "device", "dtype", "max_model_len"}, "model")
+
     model_id = _nonempty_str(model_raw, "id")
     if not MODEL_ID_RE.fullmatch(model_id):
         raise WorkerConfigError("model.id is not a valid model ID")
+
     model_path = Path(_nonempty_str(model_raw, "path"))
     if not model_path.is_absolute():
         model_path = (config_path.parent / model_path).resolve()
+
     device = _nonempty_str(model_raw, "device")
     if device != "cpu" and not re.fullmatch(r"cuda(?::\d+)?", device):
         raise WorkerConfigError("model.device must be cpu, cuda, or cuda:<n>")
+
     dtype = _nonempty_str(model_raw, "dtype")
     if dtype not in DTYPES:
         raise WorkerConfigError(f"model.dtype must be one of {sorted(DTYPES)}")
+
     max_model_len = _positive_int(model_raw, "max_model_len")
 
     runtime_raw = _require_mapping(root.get("runtime", {}), "runtime")
     _reject_unknown(runtime_raw, {"cache", "tokenizer_parallelism"}, "runtime")
+
     cache_raw = _require_mapping(runtime_raw.get("cache", {}), "runtime.cache")
     _reject_unknown(cache_raw, {"max_sequences", "max_tokens"}, "runtime.cache")
+
     tokenizer_parallelism = runtime_raw.get("tokenizer_parallelism", False)
     if not isinstance(tokenizer_parallelism, bool):
         raise WorkerConfigError("runtime.tokenizer_parallelism must be a boolean")
 
     transport_raw = _require_mapping(root.get("transport", {"kind": "stdio"}), "transport")
     _reject_unknown(transport_raw, {"kind", "listen", "tls", "auth_token_env"}, "transport")
+
     kind = transport_raw.get("kind", "stdio")
     if kind not in {"stdio", "tcp"}:
         raise WorkerConfigError("transport.kind must be stdio or tcp")
+
     listen = transport_raw.get("listen")
     if kind == "tcp":
         if not isinstance(listen, str) or not listen:
             raise WorkerConfigError("transport.listen is required for tcp")
     elif listen is not None:
         raise WorkerConfigError("transport.listen is only valid for tcp")
+
     tls_raw = transport_raw.get("tls")
     tls = None
     if tls_raw is not None:
@@ -140,6 +151,7 @@ def load_worker_config(path: str | os.PathLike[str]) -> WorkerConfig:
         )
         if kind != "tcp":
             raise WorkerConfigError("transport.tls requires transport.kind tcp")
+
     auth_token_env = transport_raw.get("auth_token_env")
     if auth_token_env is not None and (not isinstance(auth_token_env, str) or not auth_token_env):
         raise WorkerConfigError("transport.auth_token_env must be a non-empty string")

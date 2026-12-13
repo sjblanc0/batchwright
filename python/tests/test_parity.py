@@ -27,6 +27,7 @@ def token_ids(events: list[TokenDelta]) -> list[int]:
 def test_cached_serial_matches_reference_greedy() -> None:
     with tempfile.TemporaryDirectory() as directory:
         build_fixture_model(directory)
+
         loaded = load_hf_model(config(directory))
         request = GenerationRequest(
             request_id=1,
@@ -38,6 +39,7 @@ def test_cached_serial_matches_reference_greedy() -> None:
             top_p=1.0,
             seed=None,
         )
+
         reference_events: list[TokenDelta] = []
         reference = generate_reference(
             loaded,
@@ -68,6 +70,7 @@ def test_cached_context_limit_matches_reference_error() -> None:
         build_fixture_model(directory)
         runtime = CachedRuntime()
         runtime.load(config(directory))
+
         request = GenerationRequest(
             request_id=1,
             sequence_id=2,
@@ -78,7 +81,9 @@ def test_cached_context_limit_matches_reference_error() -> None:
             top_p=1.0,
             seed=None,
         )
+
         with pytest.raises(GenerationError) as error:
             runtime.generate(request, lambda: False, lambda _: None)
         assert error.value.code == "context_length_exceeded"
+
         runtime.close()

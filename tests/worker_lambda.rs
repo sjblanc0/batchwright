@@ -90,6 +90,7 @@ fn params() -> WorkerRequest {
 
 async fn next_terminal(worker: &LambdaWorker, request: WorkerRequest) -> Vec<WorkerEvent> {
     let generation = worker.generate(request).await.unwrap();
+
     let mut events = Vec::new();
     while let Some(event) = generation.events.recv().await {
         events.push(event.clone());
@@ -109,12 +110,14 @@ async fn next_terminal(worker: &LambdaWorker, request: WorkerRequest) -> Vec<Wor
 async fn lambda_worker_exposes_request_scoped_capabilities() {
     let worker = LambdaWorker::new(settings(), MockInvoker::new(Ok(ok_response(1))));
     let capabilities = worker.capabilities();
+
     assert!(!capabilities.stateful);
     assert!(!capabilities.cross_request_kv);
     assert!(!capabilities.batching);
     assert!(!capabilities.streaming);
     assert!(!capabilities.cancellation);
     assert_eq!(capabilities.max_concurrent_requests, 4);
+
     assert!(worker.status().ready);
     assert_eq!(worker.cancel(1).await, CancelOutcome::Unsupported);
 }
@@ -157,8 +160,10 @@ async fn lambda_worker_maps_model_mismatch_to_error() {
         "completion_tokens": 1
     }))
     .unwrap();
+
     let worker = LambdaWorker::new(settings(), MockInvoker::new(Ok(response)));
     let events = next_terminal(&worker, params()).await;
+
     assert!(matches!(
         events.last(),
         Some(WorkerEvent::Error { code, .. }) if code == "model_mismatch"
@@ -174,8 +179,10 @@ async fn lambda_worker_maps_error_envelope() {
         .unwrap(),
         function_error: None,
     };
+
     let worker = LambdaWorker::new(settings(), MockInvoker::new(Ok(response)));
     let events = next_terminal(&worker, params()).await;
+
     assert!(matches!(
         events.last(),
         Some(WorkerEvent::Error { code, .. }) if code == "model_mismatch"
@@ -189,6 +196,7 @@ async fn lambda_worker_maps_invocation_and_json_failures() {
         MockInvoker::new(Err(LambdaInvokeError::Timeout)),
     );
     let events = next_terminal(&worker, params()).await;
+
     assert!(matches!(
         events.last(),
         Some(WorkerEvent::Error { code, .. }) if code == "worker_unavailable"
@@ -210,6 +218,7 @@ async fn lambda_worker_rejects_oversized_payloads_and_shuts_down() {
     let worker = LambdaWorker::new(settings(), MockInvoker::new(Ok(ok_response(1))));
     let mut request = params();
     request.params.prompt = "x".repeat(64 * 1024);
+
     assert!(matches!(
         worker.generate(request).await,
         Err(WorkerError::Closed)

@@ -12,6 +12,7 @@ from fixtures import FIXTURE_MAX_MODEL_LEN, FIXTURE_MODEL_ID, build_fixture_mode
 
 def loaded_model(directory: str):
     build_fixture_model(directory)
+
     return load_hf_model(
         ModelConfig(
             model_path=directory,
@@ -40,12 +41,14 @@ def test_cached_prefill_and_batched_decode_match_individual_decode() -> None:
 
         assert torch.allclose(batch_logits[0], first_individual[0], atol=1e-5, rtol=0)
         assert torch.allclose(batch_logits[1], second_individual[0], atol=1e-5, rtol=0)
+
         for (batch_key, batch_value), (_first_key, _first_value), (
             _second_key,
             _second_value,
         ) in zip(batch_caches[0], first_updated[0], second_updated[0], strict=True):
             assert batch_key.shape[2] == 4
             assert batch_value.shape[2] == 4
+
         assert first_updated[0][0][0].shape[2] == 4
         assert second_updated[0][0][0].shape[2] == 3
 
@@ -64,15 +67,20 @@ def test_explicit_sequence_membership_and_cleanup() -> None:
             top_p=1.0,
             seed=3,
         )
+
         first = model.prefill(request)
         assert first[0].kind == "token"
         assert model.active_sequence_ids() == [11]
+
         events = model.decode([11])
         assert any(event.kind == "token" for event in events)
+
         model.cancel(11)
         assert model.active_sequence_ids() == []
+
         with pytest.raises(GenerationError):
             model.decode([11])
+
         with pytest.raises(GenerationError):
             model.decode([11, 11])
 
@@ -91,6 +99,8 @@ def test_context_limit_before_prefill() -> None:
             top_p=1.0,
             seed=None,
         )
+
         with pytest.raises(GenerationError) as error:
             model.prefill(request)
+
         assert error.value.code == "context_length_exceeded"

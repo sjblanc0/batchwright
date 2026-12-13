@@ -78,6 +78,7 @@ impl FrameTransport {
         if size == 0 {
             return Err(TransportError::EmptyFrame);
         }
+
         if size > self.max_frame_bytes {
             return Err(TransportError::FrameTooLarge {
                 size,
@@ -94,6 +95,7 @@ impl FrameTransport {
         if payload.is_empty() {
             return Err(TransportError::EmptyFrame);
         }
+
         if payload.len() > self.max_frame_bytes {
             return Err(TransportError::FrameTooLarge {
                 size: payload.len(),
@@ -103,6 +105,7 @@ impl FrameTransport {
 
         let size = u32::try_from(payload.len())
             .map_err(|_| TransportError::Tls("frame does not fit in u32".into()))?;
+
         self.writer.write_all(&size.to_be_bytes()).await?;
         self.writer.write_all(payload).await?;
         self.writer.flush().await?;
@@ -153,6 +156,7 @@ pub async fn connect_tcp(
     if let Some(token) = auth_token {
         authenticate(&mut stream, token).await?;
     }
+
     stream.flush().await?;
 
     let (reader, writer) = stream.into_split();
@@ -199,6 +203,7 @@ fn client_config(tls: &TlsClientConfig) -> Result<ClientConfig, TransportError> 
     let ca_certs = rustls_pemfile::certs(&mut BufReader::new(ca_bytes.as_slice()))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| TransportError::Tls(format!("invalid TLS CA: {error}")))?;
+
     if ca_certs.is_empty() {
         return Err(TransportError::Tls(
             "TLS CA file contains no certificates".into(),
@@ -225,11 +230,13 @@ fn client_config(tls: &TlsClientConfig) -> Result<ClientConfig, TransportError> 
             let certs = rustls_pemfile::certs(&mut BufReader::new(cert_bytes.as_slice()))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|error| TransportError::Tls(format!("invalid client cert: {error}")))?;
+
             let key_bytes = fs::read(key_path)
                 .map_err(|error| TransportError::Tls(format!("cannot read client key: {error}")))?;
             let key = rustls_pemfile::private_key(&mut BufReader::new(key_bytes.as_slice()))
                 .map_err(|error| TransportError::Tls(format!("invalid client key: {error}")))?
                 .ok_or_else(|| TransportError::Tls("client key file contains no key".into()))?;
+
             builder
                 .with_client_auth_cert(certs, key)
                 .map_err(|error| TransportError::Tls(format!("invalid client identity: {error}")))
@@ -251,12 +258,14 @@ pub async fn read_frame<R: AsyncRead + Unpin>(
     if size == 0 {
         return Err(TransportError::EmptyFrame);
     }
+
     if size > max_frame_bytes {
         return Err(TransportError::FrameTooLarge {
             size,
             max: max_frame_bytes,
         });
     }
+
     let mut payload = vec![0_u8; size];
     reader.read_exact(&mut payload).await?;
     Ok(payload)
@@ -270,6 +279,7 @@ pub async fn write_frame<W: AsyncWrite + Unpin>(
     if payload.is_empty() {
         return Err(TransportError::EmptyFrame);
     }
+
     if payload.len() > max_frame_bytes {
         return Err(TransportError::FrameTooLarge {
             size: payload.len(),
@@ -278,6 +288,7 @@ pub async fn write_frame<W: AsyncWrite + Unpin>(
     }
     let size = u32::try_from(payload.len())
         .map_err(|_| TransportError::Tls("frame does not fit in u32".into()))?;
+
     writer.write_all(&size.to_be_bytes()).await?;
     writer.write_all(payload).await?;
     writer.flush().await?;

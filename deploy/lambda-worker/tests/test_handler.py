@@ -104,17 +104,21 @@ class LambdaRuntimeTests(unittest.TestCase):
         runtime = LambdaRuntime(worker_config(), runtime_factory=FakeRuntime)
         bad_model = event()
         bad_model["model"] = "other"
+
         with self.assertRaises(LambdaRequestError):
             runtime.generate(bad_model)
         bad_tokens = event()
         bad_tokens["max_tokens"] = 0
+
         with self.assertRaises(LambdaRequestError):
             runtime.generate(bad_tokens)
 
     def test_handler_uses_cached_runtime(self) -> None:
         fake = FakeRuntime()
         handler._RUNTIME = LambdaRuntime(worker_config(), runtime_factory=lambda: fake)
+
         response = handler.lambda_handler(event(), None)
+
         self.assertEqual(response["model"], "tiny-lambda")
         self.assertEqual(response["request_id"], 7)
         self.assertEqual(response["version"], 1)
@@ -123,6 +127,7 @@ class LambdaRuntimeTests(unittest.TestCase):
         handler._RUNTIME = LambdaRuntime(worker_config(), runtime_factory=FakeRuntime)
         bad = event()
         bad["model"] = "other"
+
         response = handler.lambda_handler(bad, None)
         self.assertEqual(response["error"]["code"], "model_mismatch")
 

@@ -48,6 +48,7 @@ impl TestServer {
             "--slow-token-delay-ms".to_string(),
             "100".to_string(),
         ];
+
         let model = |id: &str, worker: &str, max_waiting: usize| {
             json!({
                 "id": id,
@@ -90,6 +91,7 @@ impl TestServer {
                 model("slow-beta", "beta-worker", 1),
             ],
         });
+
         let config_path = dir.path().join("batchwright.json");
         fs::write(&config_path, serde_json::to_vec_pretty(&config).unwrap()).unwrap();
 
@@ -177,6 +179,7 @@ impl TestServer {
         unsafe {
             libc::kill(pid, libc::SIGTERM);
         }
+
         let status = match tokio::time::timeout(Duration::from_secs(8), child.wait()).await {
             Ok(Ok(status)) => Some(status.code()),
             _ => {
@@ -184,6 +187,7 @@ impl TestServer {
                 None
             }
         };
+
         let mut stderr = String::new();
         if let Some(mut stream) = self.stderr.take() {
             let _ = stream.read_to_string(&mut stderr).await;

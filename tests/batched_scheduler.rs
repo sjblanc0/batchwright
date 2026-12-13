@@ -8,6 +8,7 @@ use tokio::sync::mpsc;
 fn job(id: &str, metrics: Arc<ModelMetrics>) -> Arc<Job> {
     let (event_tx, _event_rx) = mpsc::channel(8);
     let now = Instant::now();
+
     Arc::new(Job {
         public_id: id.to_string(),
         received_at: now,
@@ -43,6 +44,7 @@ async fn batched_queue_respects_waiting_budget_and_front_requeue() {
     queue.cancel_job(&second);
     assert!(second.cancel.is_cancelled());
     assert_eq!(queue.waiting_len(), 1);
+
     let remaining = queue.take_waiting().expect("remaining waiter");
     assert_eq!(remaining.public_id, "first");
     assert!(queue.take_waiting().is_none());

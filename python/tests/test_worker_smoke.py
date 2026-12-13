@@ -178,6 +178,7 @@ class FailingRuntime(BlockingRuntime):
 def test_model_load_failure_is_fatal_and_exits_nonzero() -> None:
     input_read_fd, input_write_fd = os.pipe()
     output_read_fd, output_write_fd = os.pipe()
+
     input_stream = os.fdopen(input_read_fd, "rb", buffering=0)
     output_stream = os.fdopen(output_write_fd, "wb", buffering=0)
     writer = os.fdopen(input_write_fd, "wb", buffering=0)
@@ -188,8 +189,10 @@ def test_model_load_failure_is_fatal_and_exits_nonzero() -> None:
         output_stream,
         runtime_factory=FailingRuntime,
     )
+
     exit_codes: list[int] = []
     thread = threading.Thread(target=lambda: exit_codes.append(server.run()), daemon=True)
+
     thread.start()
 
     try:
@@ -213,6 +216,7 @@ def test_model_load_failure_is_fatal_and_exits_nonzero() -> None:
 def test_server_rejects_mismatch_and_emits_one_terminal_event() -> None:
     input_read_fd, input_write_fd = os.pipe()
     output_read_fd, output_write_fd = os.pipe()
+
     input_stream = os.fdopen(input_read_fd, "rb", buffering=0)
     output_stream = os.fdopen(output_write_fd, "wb", buffering=0)
     writer = os.fdopen(input_write_fd, "wb", buffering=0)
@@ -224,7 +228,9 @@ def test_server_rejects_mismatch_and_emits_one_terminal_event() -> None:
         output_stream,
         runtime_factory=lambda: runtime,
     )
+
     thread = threading.Thread(target=server.run, daemon=True)
+
     thread.start()
 
     try:

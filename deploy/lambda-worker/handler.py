@@ -16,6 +16,7 @@ def _runtime() -> LambdaRuntime:
     if _RUNTIME is None:
         path = os.environ.get("BATCHWRIGHT_WORKER_CONFIG", "/var/task/worker.yaml")
         _RUNTIME = LambdaRuntime(load_worker_config(path))
+
     return _RUNTIME
 
 

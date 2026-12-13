@@ -27,10 +27,12 @@ def _body(event: dict[str, Any]) -> bytes:
     body = event.get("body")
     if body is None:
         raise ValueError("missing request body")
+
     if event.get("isBase64Encoded"):
         import base64
 
         return base64.b64decode(body, validate=True)
+
     if isinstance(body, str):
         return body.encode()
     if isinstance(body, bytes):
@@ -47,6 +49,7 @@ def lambda_handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
         payload = _body(event)
     except (ValueError, TypeError):
         return _error(400, "invalid_request", "The request body is invalid.")
+
     if len(payload) > MAX_BODY_BYTES:
         return _error(413, "request_too_large", "The request body is too large.")
 
@@ -54,6 +57,7 @@ def lambda_handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
         data = json.loads(payload)
     except json.JSONDecodeError:
         return _error(400, "invalid_request", "The request body is not valid JSON.")
+
     if data.get("stream"):
         return _error(422, "unsupported_capability", "This proxy is non-streaming only.")
 
@@ -63,12 +67,14 @@ def lambda_handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
         headers["authorization"] = f"Bearer {token}"
 
     timeout = float(os.environ.get("BATCHWRIGHT_UPSTREAM_TIMEOUT_SECONDS", DEFAULT_TIMEOUT_SECONDS))
+
     req = request.Request(
         f"{upstream.rstrip('/')}/v1/completions",
         data=payload,
         headers=headers,
         method="POST",
     )
+
     try:
         with request.urlopen(req, timeout=timeout) as response:
             body = response.read()
