@@ -1,71 +1,64 @@
+<p align="center">
+  <img src="docs/images/banner.png" alt="Batchwright: a hammer striking an anvil" width="100%">
+</p>
+
 # Batchwright
 
-A single-node, multi-model inference server with YAML-defined model registries, per-request model routing, bounded admission, custom scheduling, streaming, cancellation, and observability. Model execution uses PyTorch and existing kernels; the serving path is the project.
+Batchwright serves several language models from one small Rust server. Each request names a model, and the server sends it to that model's own worker.
 
-**Status:** Phases 0-4 are complete. Phase 5 adds the request-scoped AWS Lambda worker, native HTTPS endpoints, and deployment adapters on the Phase 5 branch. Bazel is the canonical build and test system. Benchmarks, demo, and full-system integration tests are not implemented yet.
+I built this to learn the serving side of LLM inference by writing it myself. PyTorch still does the model math. The stuff around the models, like config, routing, queues, scheduling, and streaming, is the point of the project.
 
-- [Design overview](docs/design.md)
+## How it works
 
-## Intended shape
+The Rust server is the only public piece. It reads a YAML config, serves an HTTP/SSE API, and keeps a separate bounded queue for each model, so one busy model does not stall the others.
 
-- **YAML:** control-plane worker profiles, per-model admission/scheduler, and separate worker-local model/runtime YAML
-- **Rust:** HTTP/SSE API, model router, per-model admission/scheduling, worker supervision, metrics
-- **Cap'n Proto:** versioned internal RPC schema and wire encoding over framed stdio or private TCP/TLS
-- **Python:** one worker per model; tokenization, sampling, KV-cache lifecycle, PyTorch execution
-- **Per-request `model` field:** selects a loaded model without mutable global/session switch state
-- **Serial baseline retained:** correctness oracle and benchmark comparison
+Each model runs in its own Python worker process. Tokenization, sampling, and the KV cache live there. The Rust side and the workers talk Cap'n Proto, locally over stdio and across machines over TCP with TLS.
 
-## Development
+Models can also run as AWS Lambda functions. Lambda is limited (one serial request at a time, no batching, no streaming, no GPU), so those workers stay on the serial path and the config says that out loud instead of pretending otherwise.
 
-All project toolchains and dependencies live in the dev container: Bazel, Rust, Python, Cap'n Proto, Node, and build tools. The host only needs Docker, plus VS Code with the Dev Containers extension if you want editor integration.
+If a worker crashes, only its model goes offline. The rest keep running.
+
+Right now phases 0 through 5 are done: serial serving, the batched runtime, native and Lambda worker backends, and deployment adapters. Benchmarks, a hosted demo, and full end-to-end tests are still ahead.
+
+## Running it
+
+Docker is all you need on your machine. Rust, Python, Bazel, and Cap'n Proto all run inside the dev container, and CI builds that same container.
 
 ```bash
-.devcontainer/docker.sh build
-.devcontainer/docker.sh run
-.devcontainer/docker.sh test
+.devcontainer/docker.sh build   # build the container
+.devcontainer/docker.sh run     # shell inside the container
+.devcontainer/docker.sh test    # bazel test //...
 ```
 
-`run` opens a shell in the mounted workspace. `test` runs `bazel test //...` inside the container. With VS Code, use **Dev Containers: Reopen in Container**; `postCreateCommand` runs `bazel build //...`.
-
-Inside the container:
+Once you're in the container:
 
 ```bash
 bazel build //...
 bazel run //src:batchwright -- serve --config examples/fixture.yaml
-bazel test //checks:formatting
-bazel test //checks:lint
+```
+
+## Tests
+
+CI runs nine checks on every pull request: a full build, formatting, lint, unit tests, and smoke tests for the worker, the server, the batch runtime, the transports, and the hosted adapters. They run offline against tiny generated models, so nothing pulls model weights from the internet.
+
+The ones you will probably run most:
+
+```bash
 bazel test //checks:unit-tests
 bazel test //tests/worker:smoke
 bazel test //tests/server:smoke
 bazel test //tests/batch:smoke
 bazel test //tests:transport-smoke
 bazel test //deploy:smoke
-bazel test //...
+bazel test //...                # everything
 ```
 
-Do not install project toolchains on the host. GitHub Actions builds the same dev-container image and runs separate named checks: `build`, `formatting`, `lint`, `unit-tests`, `worker-smoke`, `serve-smoke`, `batch-smoke`, `transport-smoke`, `hosted-adapter-smoke`, later phase-specific smoke checks, and `integration-tests`. CI remains offline after dependency installation and uses no model downloads or GPU.
+Benchmarks, the demo check, and the end-to-end targets do not exist yet. They're reserved for later phases, so ignore them for now. Real models will need local weights and, for GPU stuff, actual GPU hardware. CI has neither on purpose.
 
-The worker smoke check builds a tiny local Hugging Face fixture model and exercises the real worker over framed Cap'n Proto RPC. The server smoke check starts the real Rust server with two scripted workers and verifies routing, readiness, streaming, queue isolation, crash isolation, and clean shutdown. The batch smoke check starts two real Python workers with generated Hugging Face fixtures and verifies cached serial and batched parity, same-model overlap, retirement, cancellation, and worker-failure isolation. The transport smoke check starts the real worker over stdio, loopback TCP with authentication, and loopback TLS. The hosted-adapter smoke check validates Lambda handler/proxy tests and deployment manifests offline.
+## Reading more
 
-## Planned later phases
-
-These targets are contracts for later phases and do not work yet:
-
-```bash
-bazel test //tests/bench:smoke
-bazel test //demo:check
-bazel test //tests/e2e:integration
-bazel test //tests/e2e:chaos
-```
-
-Real-model serving and benchmarks will require explicitly configured local models and suitable hardware.
-
-## Documentation
-
-- [Deployment profiles](docs/deployment.md)
-- [Hosted GPU](docs/hosted-gpu.md)
-- [AWS Lambda](docs/lambda.md)
-- [Worker transports](docs/transports.md)
-- [System overview](docs/images/system-overview.svg)
-- [Request lifecycle](docs/images/request-lifecycle.svg)
-- [Per-model scheduler iterations](docs/images/scheduler-iterations.svg)
+- [Design overview](docs/design.md): the long version of how this fits together.
+- [Deployment profiles](docs/deployment.md): which worker backends exist and what each one supports.
+- [Worker transports](docs/transports.md): stdio, TCP/TLS, and HTTPS between the server and native workers.
+- [AWS Lambda](docs/lambda.md): how the Lambda backend works and where its limits are.
+- [Hosted GPU](docs/hosted-gpu.md): running it on a GPU box, all in one container or split apart.
